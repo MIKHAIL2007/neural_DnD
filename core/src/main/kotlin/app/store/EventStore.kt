@@ -3,11 +3,14 @@ package app.store
 import app.db.EventsTable
 import app.model.Event
 import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.greater
+import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 
-class EventStore {
+object EventStore {
     fun appendEvent(
         ts: String,
         sessionId: String,
@@ -35,9 +38,17 @@ class EventStore {
         sinceEventId: Long? = null,
         limit: Int = 200,
     ): List<Event> = transaction {
-        EventsTable
+        val query = EventsTable
             .selectAll()
+            .andWhere { EventsTable.sceneId eq sceneId }
+
+        if (sinceEventId != null) {
+            query.andWhere { EventsTable.eventId greater sinceEventId }
+        }
+
+        query
             .orderBy(EventsTable.eventId to SortOrder.ASC)
+            .limit(limit)
             .map { row ->
                 Event(
                     eventId = row[EventsTable.eventId],
@@ -50,10 +61,5 @@ class EventStore {
                     visibility = row[EventsTable.visibility],
                 )
             }
-            .asSequence()
-            .filter { it.sceneId == sceneId }
-            .filter { sinceEventId == null || it.eventId > sinceEventId }
-            .take(limit)
-            .toList()
     }
 }
