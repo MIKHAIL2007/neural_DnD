@@ -1,5 +1,8 @@
 package app.model
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 data class Event(
     val eventId: Long,
     val ts: String,
