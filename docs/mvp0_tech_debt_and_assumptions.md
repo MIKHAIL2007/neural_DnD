@@ -127,9 +127,16 @@ This document captures **intentional MVP0 shortcuts** and **things that must be 
 
 ## 7) Director / Turn-taking
 
+### Design decision: `interrupt` is treated as an override mode, not a default speaking mode.
+  - Primary selection prefers non-interrupt candidates when available.
+  - Interrupt candidates are mainly considered for the secondary slot and must satisfy `bid ≥ primary + interruptDelta`.
+  - If no non-interrupt candidates exist, an interrupt candidate may become primary (fallback).
+
 ### MVP0 choices
 - Director selects 0–2 candidates per tick based on bids (Global Spec 8.4).
 - “Pause is allowed” is a first-class outcome.
+- **Dev shortcut (MVP0.3):** Core exposes a temporary `/scenes/{sceneId}/tick` endpoint to run a scene tick (call agents → Director → write pending inbox items) for debugging before the DM Console UI exists.
+- Tick currently calls agents **sequentially** (no parallelism/backpressure yet) for simplicity; may be parallelized with rate limits later.
 
 ### To revisit later
 - Tune thresholds (silence/interrupt delta) based on play logs.
@@ -181,6 +188,8 @@ This document captures **intentional MVP0 shortcuts** and **things that must be 
 - Membership validation implemented in ContextBuilder, but not in HTTP event-feed endpoints yet”.
 - Temporary debug endpoint returns AgentResponse directly (MVP0.2; to be replaced by inbox/publish gate)
 - Temporary debug endpoint returns ContextPacket directly (MVP0.2; for debugging only)
+- Temporary tick endpoint `/scenes/{sceneId}/tick` (MVP0.3; debugging-only before DM Console UI)
+- Agent calls during tick are sequential (MVP0.3; may be parallelized later with rate limits)
 
 ---
 

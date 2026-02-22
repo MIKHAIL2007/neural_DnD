@@ -1,6 +1,7 @@
 package app.store
 
 import app.db.CharactersTable
+import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -28,5 +29,14 @@ object CharacterStore {
                 )
             }
             .firstOrNull()
+    }
+
+    fun listPcIds(sceneId: String): List<String> = transaction {
+        CharactersTable
+            .selectAll()
+            .andWhere { CharactersTable.sceneId eq sceneId }
+            .andWhere { CharactersTable.role eq "PC" }
+            .orderBy(CharactersTable.characterId to SortOrder.ASC)
+            .map { row -> row[CharactersTable.characterId] }
     }
 }

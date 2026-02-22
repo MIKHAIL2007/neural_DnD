@@ -9,6 +9,10 @@ import app.store.ContextBuilder
 import app.store.EventStore
 import app.store.SeedService
 import app.store.VisibilityRouter
+import app.tick.CandidateDto
+import app.tick.DecisionDto
+import app.tick.SceneTickService
+import app.tick.TickResultDto
 import io.ktor.server.application.*
 import io.ktor.http.*
 import io.ktor.server.engine.*
@@ -129,7 +133,39 @@ fun main() {
 
                 call.respond(context)
             }
+            post("/scenes/{sceneId}/tick") {
+                val sceneId = call.parameters["sceneId"]
+                    ?: return@post call.respondText("sceneId missing", status = HttpStatusCode.BadRequest)
+
+                val req = call.receive<AgentInvokeRequest>()
+
+                val result = try {
+                    SceneTickService.tick(
+                        sceneId = sceneId,
+                        sessionId = req.sessionId,
+                        maxEvents = req.maxEvents,
+                    )
+                } catch (e: IllegalArgumentException) {
+                    return@post call.respondText(e.message ?: "invalid request", status = HttpStatusCode.BadRequest)
+                }
+
+                val response = TickResultDto(
+                    candidates = result.candidates.map { candidate ->
+                        CandidateDto(
+                            characterId = candidate.characterId,
+                            bidToSpeak = candidate.bidToSpeak,
+                            mode = candidate.mode,
+                            reason = candidate.reason,
+                        )
+                    },
+                    decision = DecisionDto(
+                        selectedCharacterIds = result.decision.selected.map { it.characterId },
+                    ),
+                    createdInboxIds = result.createdInboxIds,
+                )
+
+                call.respond(response)
+            }
         }
     }.start(wait = true)
 }
-
