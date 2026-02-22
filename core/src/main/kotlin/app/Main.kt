@@ -5,6 +5,7 @@ import app.model.AgentInvokeRequest
 import app.model.EventsResponse
 import app.model.PostEventRequest
 import app.model.UpdateInboxStatusRequest
+import app.model.UpdateInboxStatusResponse
 import app.model.Viewer
 import app.store.ContextBuilder
 import app.store.InboxStore
@@ -210,7 +211,7 @@ fun main() {
                     return@post call.respondText("inbox item not found", status = HttpStatusCode.NotFound)
                 }
 
-                call.respond(mapOf("ok" to true, "updated" to updated))
+                call.respond(UpdateInboxStatusResponse(ok = true, updated = updated))
             }
         }
     }.start(wait = true)
