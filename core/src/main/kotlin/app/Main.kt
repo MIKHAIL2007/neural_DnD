@@ -3,13 +3,15 @@ package app
 import app.agents.AgentClient
 import app.model.AgentInvokeRequest
 import app.model.EventsResponse
+import app.model.PublishInboxResponse
 import app.model.PostEventRequest
 import app.model.UpdateInboxStatusRequest
 import app.model.UpdateInboxStatusResponse
 import app.model.Viewer
 import app.store.ContextBuilder
-import app.store.InboxStore
 import app.store.EventStore
+import app.store.InboxStore
+import app.store.SceneStore
 import app.store.SeedService
 import app.store.VisibilityRouter
 import app.tick.CandidateDto
@@ -26,6 +28,7 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.serialization.kotlinx.json.*
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.time.Instant
 
@@ -212,6 +215,54 @@ fun main() {
                 }
 
                 call.respond(UpdateInboxStatusResponse(ok = true, updated = updated))
+            }
+            post("/inbox/{inboxId}/publish") {
+                val inboxId = call.parameters["inboxId"]?.toLongOrNull()
+                    ?: return@post call.respondText("invalid inboxId", status = HttpStatusCode.BadRequest)
+
+                val item = InboxStore.getById(inboxId)
+                    ?: return@post call.respondText("inbox item not found", status = HttpStatusCode.NotFound)
+
+                if (item.status != "pending") {
+                    return@post call.respondText(
+                        "inbox item is not pending",
+                        status = HttpStatusCode.Conflict,
+                    )
+                }
+
+                val text = item.agentResponse.observable_text.trim()
+                if (text.isEmpty()) {
+                    return@post call.respondText("nothing to publish", status = HttpStatusCode.BadRequest)
+                }
+
+                val sessionId = SceneStore.getSessionId(item.sceneId)
+                    ?: return@post call.respondText(
+                        "scene not found for inbox item",
+                        status = HttpStatusCode.InternalServerError,
+                    )
+
+                val escapedText = Json.encodeToString(String.serializer(), text)
+                val payloadJson = """{"text":$escapedText}"""
+
+                val eventId = EventStore.appendEvent(
+                    ts = Instant.now().toString(),
+                    sessionId = sessionId,
+                    sceneId = item.sceneId,
+                    type = "PC_SAY",
+                    actorId = item.characterId,
+                    payloadJson = payloadJson,
+                    visibility = "scene:${item.sceneId}",
+                )
+
+                InboxStore.setStatus(inboxId = inboxId, status = "published")
+
+                call.respond(
+                    PublishInboxResponse(
+                        ok = true,
+                        inboxId = inboxId,
+                        eventId = eventId,
+                    ),
+                )
             }
         }
     }.start(wait = true)

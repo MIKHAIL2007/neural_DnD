@@ -123,8 +123,10 @@ This document captures **intentional MVP0 shortcuts** and **things that must be 
 - **Dev shortcut (MVP0.3):** DM-only inbox debug APIs exist with no authentication:
   - `GET /scenes/{sceneId}/inbox?status=pending&limit=50`
   - `POST /inbox/{inboxId}/status` with `{ "status": "pending|rejected|published" }`
-- `published` in inbox (MVP0.3) is only a status flag; it does not publish content into the canonical event log (`events`) yet.
-  - Real publish-gate + event log writing comes in MVP0.4.
+- **Dev shortcut (C5 / MVP0.3→0.4 bridge):** Core exposes `POST /inbox/{inboxId}/publish` to publish selected inbox items without the DM Console UI.
+- Publish-gate rule: only `agentResponse.observable_text` is written into the canonical event log (`events`) with visibility `scene:<sceneId>`.
+  - `private_thoughts`, `ooc_to_dm`, and `plan_intent` remain DM-only in inbox and must never be published to `events`.
+- `published` status becomes meaningful: publish updates inbox status and appends a canonical `PC_SAY` event.
 
 ### To revisit later
 - Formalize ContextPacket schema (Global Spec 6.3) and validate at the boundary.

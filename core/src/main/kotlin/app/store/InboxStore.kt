@@ -55,25 +55,36 @@ object InboxStore {
         query
             .orderBy(InboxItemsTable.inboxId to SortOrder.DESC)
             .limit(limit)
-            .map { row ->
-                InboxItem(
-                    inboxId = row[InboxItemsTable.inboxId],
-                    sceneId = row[InboxItemsTable.sceneId],
-                    characterId = row[InboxItemsTable.characterId],
-                    createdAt = row[InboxItemsTable.createdAt],
-                    status = row[InboxItemsTable.status],
-                    agentResponse = json.decodeFromString(
-                        AgentResponse.serializer(),
-                        row[InboxItemsTable.agentResponseJson],
-                    ),
-                    directorRank = row[InboxItemsTable.directorRank],
-                )
-            }
+            .map(::toInboxItem)
+    }
+
+    fun getById(inboxId: Long): InboxItem? = transaction {
+        InboxItemsTable
+            .selectAll()
+            .andWhere { InboxItemsTable.inboxId eq inboxId }
+            .limit(1)
+            .map(::toInboxItem)
+            .firstOrNull()
     }
 
     fun setStatus(inboxId: Long, status: String): Int = transaction {
         InboxItemsTable.update({ InboxItemsTable.inboxId eq inboxId }) {
             it[InboxItemsTable.status] = status
         }
+    }
+
+    private fun toInboxItem(row: org.jetbrains.exposed.v1.core.ResultRow): InboxItem {
+        return InboxItem(
+            inboxId = row[InboxItemsTable.inboxId],
+            sceneId = row[InboxItemsTable.sceneId],
+            characterId = row[InboxItemsTable.characterId],
+            createdAt = row[InboxItemsTable.createdAt],
+            status = row[InboxItemsTable.status],
+            agentResponse = json.decodeFromString(
+                AgentResponse.serializer(),
+                row[InboxItemsTable.agentResponseJson],
+            ),
+            directorRank = row[InboxItemsTable.directorRank],
+        )
     }
 }
