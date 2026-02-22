@@ -133,6 +133,10 @@ This document captures **intentional MVP0 shortcuts** and **things that must be 
 - Stronger schema validation + logging of invalid AgentResponse.
 - Keep context packing in Core (recommended for safety) or clearly define ownership.
   - Real publish-gate + event log writing is MVP0.4.
+- **Channel access semantics (clarification):** `private_thoughts` represent the character’s internal subjective state (not world-truth).
+  - Default visibility is **DM + self** (the character / its future player UI).
+  - Other characters and spectators must never see `private_thoughts` unless they become observable via published events/actions.
+  - In MVP0, these channels are surfaced only in the DM Console / inbox; a character-side UI is a later MVP.
 
 ---
 
