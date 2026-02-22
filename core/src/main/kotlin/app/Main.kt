@@ -1,22 +1,25 @@
 package app
 
+import app.agents.AgentClient
+import app.model.AgentInvokeRequest
+import app.model.EventsResponse
+import app.model.PostEventRequest
+import app.model.Viewer
+import app.store.ContextBuilder
+import app.store.EventStore
+import app.store.SeedService
+import app.store.VisibilityRouter
 import io.ktor.server.application.*
+import io.ktor.http.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*
+import io.ktor.server.plugins.contentnegotiation.*
+import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import io.ktor.http.*
-import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.serialization.kotlinx.json.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import app.store.SeedService
-import app.model.PostEventRequest
-import app.store.EventStore
-import app.model.EventsResponse
-import app.model.Viewer
-import app.store.VisibilityRouter
-import io.ktor.server.request.*
 import java.time.Instant
 
 @Serializable
@@ -83,6 +86,50 @@ fun main() {
 
                 call.respond(mapOf("eventId" to eventId))
             }
+            post("/scenes/{sceneId}/characters/{characterId}/agent/respond") {
+                val sceneId = call.parameters["sceneId"]
+                    ?: return@post call.respondText("sceneId missing", status = HttpStatusCode.BadRequest)
+                val characterId = call.parameters["characterId"]
+                    ?: return@post call.respondText("characterId missing", status = HttpStatusCode.BadRequest)
+
+                val req = call.receive<AgentInvokeRequest>()
+
+                val context = try {
+                    ContextBuilder.build(
+                        sessionId = req.sessionId,
+                        sceneId = sceneId,
+                        characterId = characterId,
+                        maxEvents = req.maxEvents,
+                    )
+                } catch (e: IllegalArgumentException) {
+                    return@post call.respondText(e.message ?: "invalid request", status = HttpStatusCode.BadRequest)
+                }
+
+                val response = AgentClient.respond(context)
+                call.respond(response)
+            }
+            post("/scenes/{sceneId}/characters/{characterId}/context/build") {
+                val sceneId = call.parameters["sceneId"]
+                    ?: return@post call.respondText("sceneId missing", status = HttpStatusCode.BadRequest)
+                val characterId = call.parameters["characterId"]
+                    ?: return@post call.respondText("characterId missing", status = HttpStatusCode.BadRequest)
+
+                val req = call.receive<AgentInvokeRequest>()
+
+                val context = try {
+                    ContextBuilder.build(
+                        sessionId = req.sessionId,
+                        sceneId = sceneId,
+                        characterId = characterId,
+                        maxEvents = req.maxEvents
+                    )
+                } catch (e: IllegalArgumentException) {
+                    return@post call.respondText(e.message ?: "invalid request", status = HttpStatusCode.BadRequest)
+                }
+
+                call.respond(context)
+            }
         }
     }.start(wait = true)
 }
+

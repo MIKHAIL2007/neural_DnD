@@ -1,0 +1,39 @@
+package app.agents
+
+import app.model.AgentResponse
+import app.model.ContextPacket
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.json.Json
+
+object AgentClient {
+    private val baseUrl = (System.getenv("AGENT_BASE_URL") ?: "http://127.0.0.1:8001")
+        .ifBlank { "http://127.0.0.1:8001" }
+        .removeSuffix("/")
+
+    private val httpClient = HttpClient(CIO) {
+        install(ContentNegotiation) {
+            json(Json { ignoreUnknownKeys = true })
+        }
+        install(HttpTimeout) {
+            connectTimeoutMillis = 5_000
+            socketTimeoutMillis = 30_000
+            requestTimeoutMillis = 30_000
+        }
+    }
+
+    suspend fun respond(context: ContextPacket): AgentResponse {
+        return httpClient.post("$baseUrl/agent/respond") {
+            contentType(ContentType.Application.Json)
+            setBody(context)
+        }.body()
+    }
+}

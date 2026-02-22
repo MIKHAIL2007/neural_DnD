@@ -109,6 +109,12 @@ This document captures **intentional MVP0 shortcuts** and **things that must be 
 ### MVP0 choices
 - Python Agent Engine is a separate service with `POST /agent/respond` returning a **stub AgentResponse** (4 channels + bid/meta).
 - Core is the only writer of canonical events; Agent Engine **does not write** to the event log.
+- Agent calls from Core use a configurable base URL:
+- environment variable `AGENT_BASE_URL` (default: `http://127.0.0.1:8001`).
+- **Dev shortcut (MVP0.2):** Core exposes a temporary debug endpoint that calls Agent Engine and returns `AgentResponse` directly (no inbox/publish gate yet).
+  - This is for integration testing only; it must be replaced by DM inbox + publish-gate in MVP0.3/MVP0.4.
+- **Dev shortcut (MVP0.2):** Core exposes a temporary debug endpoint that returns the assembled `ContextPacket` for a character (DM-only debugging).
+  - This is for verifying Context Assembly Rules (Global Spec 6.3) and must not be treated as a stable public API.
 
 ### To revisit later
 - Formalize ContextPacket schema (Global Spec 6.3) and validate at the boundary.
@@ -169,6 +175,8 @@ This document captures **intentional MVP0 shortcuts** and **things that must be 
 - Basic tests only (no full e2e pipeline yet)
 - Event model currently doubles as API DTO (will split later)
 - Membership validation implemented in ContextBuilder, but not in HTTP event-feed endpoints yet”.
+- Temporary debug endpoint returns AgentResponse directly (MVP0.2; to be replaced by inbox/publish gate)
+- Temporary debug endpoint returns ContextPacket directly (MVP0.2; for debugging only)
 
 ---
 
