@@ -21,6 +21,7 @@ import app.tick.TickResultDto
 import io.ktor.server.application.*
 import io.ktor.http.*
 import io.ktor.server.engine.*
+import io.ktor.server.http.content.*
 import io.ktor.server.netty.*
 import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.request.*
@@ -263,6 +264,9 @@ fun main() {
                         eventId = eventId,
                     ),
                 )
+            }
+            staticResources("/", "static") {
+                default("index.html")
             }
         }
     }.start(wait = true)

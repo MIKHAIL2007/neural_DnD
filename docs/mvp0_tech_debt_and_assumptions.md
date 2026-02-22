@@ -163,7 +163,8 @@ This document captures **intentional MVP0 shortcuts** and **things that must be 
 - No DM Console UI yet (coming MVP0.4).
 - Realtime not implemented yet (SSE planned for MVP0.4).
 - Inbox item `status` is currently stored as a free-form string (`pending|published|rejected`) rather than an enum/constant set.
-  - Later we should centralize status constants (or use an enum) to prevent typos and make transitions explicit.
+- Later we should centralize status constants (or use an enum) to prevent typos and make transitions explicit.
+- **Dev shortcut (MVP0.4 UI):** DM Console is a minimal static HTML/JS page served by Core (no auth), calling dev endpoints (seed/tick/inbox/publish/events) for manual DM control.
 
 ### To revisit later
 - Stronger API contracts (OpenAPI/shared schemas) once endpoints stabilize.

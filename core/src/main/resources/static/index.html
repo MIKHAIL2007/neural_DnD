@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>dnd-neural DM Console (dev)</title>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #d5dae3;
+      --accent: #0f766e;
+      --danger: #b91c1c;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 14px;
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      background: linear-gradient(180deg, #f8fafc 0%, #eef2ff 100%);
+      color: var(--text);
+      height: 100vh;
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+
+    h1 {
+      margin: 0 0 14px;
+      font-size: 22px;
+    }
+
+    .layout {
+      min-height: 0;
+      min-width: 0;
+      height: calc(100vh - 56px); /* минус заголовок */
+      display: grid;
+      grid-template-rows: auto 1fr 220px; /* controls, main, logs */
+      gap: 12px;
+    }
+
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+    }
+
+    .controls {
+      display: grid;
+      gap: 10px;
+      align-items: end;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    }
+    .buttons {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .field label {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .field input {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 14px;
+      background: #fff;
+      color: var(--text);
+      min-width: 0;
+    }
+
+    button {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 13px;
+      cursor: pointer;
+      background: #fff;
+      color: var(--text);
+    }
+
+    button.primary {
+      border-color: #0f766e;
+      background: var(--accent);
+      color: #fff;
+    }
+
+    button.danger {
+      border-color: #b91c1c;
+      background: var(--danger);
+      color: #fff;
+    }
+
+    .split {
+      display: grid;
+      gap: 12px;
+      min-height: 0;
+      min-width: 0;
+
+      /* ключ: каждая колонка минимум 520px, иначе будет 1 колонка */
+      grid-template-columns: repeat(auto-fit, minmax(520px, 1fr));
+    }
+
+    .list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      height: 100%;
+      overflow: auto;
+      min-height: 0; /* важно для внутренних скроллов */
+      min-width: 0;
+    }
+
+    .item {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      background: #fff;
+    }
+
+    .meta {
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 12px;
+      background: #f9fafb;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px;
+      margin: 6px 0 0;
+      overflow: auto;
+    }
+
+    pre#logs {
+      margin: 0;
+      height: 100%;
+      overflow: auto;
+      background: #0b1220;
+      color: #c6d3ef;
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 12px;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .empty {
+      color: var(--muted);
+      font-size: 13px;
+      padding: 8px 0;
+    }
+
+    @media (max-width: 1050px) {
+  .split { grid-template-columns: 1fr; }
+}
+  </style>
+</head>
+<body>
+  <h1>DM Console (dev)</h1>
+
+  <div class="layout">
+    <section class="panel">
+      <div class="controls">
+        <div class="field">
+          <label for="sessionId">sessionId</label>
+          <input id="sessionId" type="text" placeholder="session id">
+        </div>
+        <div class="field">
+          <label for="sceneId">sceneId</label>
+          <input id="sceneId" type="text" placeholder="scene id">
+        </div>
+        <div class="field">
+          <label for="maxEvents">maxEvents</label>
+          <input id="maxEvents" type="number" value="60" min="1">
+        </div>
+        <div class="field">
+          <label for="inboxLimit">inboxLimit</label>
+          <input id="inboxLimit" type="number" value="50" min="1">
+        </div>
+        <div class="buttons">
+          <button id="seedBtn" class="primary">Seed MVP0</button>
+          <button id="tickBtn">Tick</button>
+          <button id="refreshBtn">Refresh</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="split">
+      <div class="panel">
+        <h3>Inbox (pending)</h3>
+        <div id="inboxList" class="list"></div>
+      </div>
+      <div class="panel">
+        <h3>Events (DM view)</h3>
+        <div id="eventsList" class="list"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h3>Logs</h3>
+      <pre id="logs"></pre>
+    </section>
+  </div>
+
+  <script>
+    const sessionInput = document.getElementById("sessionId");
+    const sceneInput = document.getElementById("sceneId");
+    const maxEventsInput = document.getElementById("maxEvents");
+    const inboxLimitInput = document.getElementById("inboxLimit");
+    const inboxList = document.getElementById("inboxList");
+    const eventsList = document.getElementById("eventsList");
+    const logsEl = document.getElementById("logs");
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function log(message, payload) {
+      const ts = new Date().toISOString();
+      let line = `[${ts}] ${message}`;
+      if (payload !== undefined) {
+        try {
+          line += " " + JSON.stringify(payload);
+        } catch (_) {
+          line += " " + String(payload);
+        }
+      }
+      logsEl.textContent = `${line}\n${logsEl.textContent}`.slice(0, 16000);
+    }
+
+    async function readErrorBody(response) {
+      try {
+        const text = await response.text();
+        return text || "<empty body>";
+      } catch (_) {
+        return "<cannot read body>";
+      }
+    }
+
+    async function requestJson(url, options) {
+      const res = await fetch(url, options);
+      if (!res.ok) {
+        const body = await readErrorBody(res);
+        throw new Error(`${res.status} ${res.statusText}: ${body}`);
+      }
+      return res.json();
+    }
+
+    function getSceneId() {
+      return sceneInput.value.trim();
+    }
+
+    function getSessionId() {
+      return sessionInput.value.trim();
+    }
+
+    function getMaxEvents() {
+      const n = parseInt(maxEventsInput.value, 10);
+      return Number.isFinite(n) && n > 0 ? n : 60;
+    }
+
+    function getInboxLimit() {
+      const n = parseInt(inboxLimitInput.value, 10);
+      return Number.isFinite(n) && n > 0 ? n : 50;
+    }
+
+    async function seedMvp0() {
+      try {
+        const data = await requestJson("/seed/mvp0", { method: "POST" });
+        sessionInput.value = data.sessionId || "";
+        sceneInput.value = data.sceneId || "";
+        log("seed ok", data);
+        await refreshAll();
+      } catch (e) {
+        log("seed failed", e.message);
+      }
+    }
+
+    async function tickScene() {
+      const sceneId = getSceneId();
+      const sessionId = getSessionId();
+      if (!sceneId || !sessionId) {
+        log("tick skipped: sceneId and sessionId are required");
+        return;
+      }
+
+      const body = {
+        sessionId: sessionId,
+        maxEvents: getMaxEvents(),
+      };
+
+      try {
+        const data = await requestJson(`/scenes/${encodeURIComponent(sceneId)}/tick`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        log("tick ok", data);
+        await refreshAll();
+      } catch (e) {
+        log("tick failed", e.message);
+      }
+    }
+
+    async function publishInboxItem(inboxId) {
+      try {
+        const data = await requestJson(`/inbox/${encodeURIComponent(inboxId)}/publish`, {
+          method: "POST",
+        });
+        log(`publish ok #${inboxId}`, data);
+        await refreshAll();
+      } catch (e) {
+        log(`publish failed #${inboxId}`, e.message);
+      }
+    }
+
+    async function rejectInboxItem(inboxId) {
+      try {
+        const data = await requestJson(`/inbox/${encodeURIComponent(inboxId)}/status`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "rejected" }),
+        });
+        log(`reject ok #${inboxId}`, data);
+        await refreshAll();
+      } catch (e) {
+        log(`reject failed #${inboxId}`, e.message);
+      }
+    }
+
+    async function loadInbox() {
+      const sceneId = getSceneId();
+      if (!sceneId) {
+        inboxList.innerHTML = '<div class="empty">Set sceneId first.</div>';
+        return;
+      }
+
+      const url = `/scenes/${encodeURIComponent(sceneId)}/inbox?status=pending&limit=${encodeURIComponent(getInboxLimit())}`;
+
+      try {
+        const items = await requestJson(url, { method: "GET" });
+        if (!Array.isArray(items) || items.length === 0) {
+          inboxList.innerHTML = '<div class="empty">No pending inbox items.</div>';
+          return;
+        }
+
+        inboxList.innerHTML = items.map((item) => {
+          const reason = item.agentResponse ? item.agentResponse.reason : "";
+          const text = item.agentResponse ? item.agentResponse.observable_text : "";
+          return `
+            <div class="item">
+              <div class="meta">
+                <span><b>#${escapeHtml(item.inboxId)}</b></span>
+                <span>status=${escapeHtml(item.status)}</span>
+                <span>rank=${escapeHtml(item.directorRank ?? "-")}</span>
+                <span>character=${escapeHtml(item.characterId)}</span>
+              </div>
+              <div><b>observable_text:</b></div>
+              <div class="mono">${escapeHtml(text)}</div>
+              <div><b>reason:</b></div>
+              <div class="mono">${escapeHtml(reason)}</div>
+              <div class="buttons" style="margin-top:8px;">
+                <button class="primary" data-action="publish" data-inbox-id="${escapeHtml(item.inboxId)}">Publish</button>
+                <button class="danger" data-action="reject" data-inbox-id="${escapeHtml(item.inboxId)}">Reject</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+      } catch (e) {
+        inboxList.innerHTML = '<div class="empty">Failed to load inbox.</div>';
+        log("load inbox failed", e.message);
+      }
+    }
+
+    async function loadEvents() {
+      const sceneId = getSceneId();
+      if (!sceneId) {
+        eventsList.innerHTML = '<div class="empty">Set sceneId first.</div>';
+        return;
+      }
+
+      const url = `/scenes/${encodeURIComponent(sceneId)}/events?viewer=dm`;
+      try {
+        const data = await requestJson(url, { method: "GET" });
+        const events = Array.isArray(data.events) ? data.events.slice().reverse() : [];
+        if (events.length === 0) {
+          eventsList.innerHTML = '<div class="empty">No events.</div>';
+          return;
+        }
+
+        eventsList.innerHTML = events.map((event) => `
+          <div class="item">
+            <div class="meta">
+              <span><b>#${escapeHtml(event.eventId)}</b></span>
+              <span>${escapeHtml(event.type)}</span>
+              <span>${escapeHtml(event.ts)}</span>
+            </div>
+            <div class="meta">
+              <span>actor=${escapeHtml(event.actorId ?? "-")}</span>
+              <span>visibility=${escapeHtml(event.visibility)}</span>
+            </div>
+            <div class="mono">${escapeHtml(event.payloadJson)}</div>
+          </div>
+        `).join("");
+      } catch (e) {
+        eventsList.innerHTML = '<div class="empty">Failed to load events.</div>';
+        log("load events failed", e.message);
+      }
+    }
+
+    async function refreshAll() {
+      await Promise.all([loadInbox(), loadEvents()]);
+      log("refresh done");
+    }
+
+    document.getElementById("seedBtn").addEventListener("click", seedMvp0);
+    document.getElementById("tickBtn").addEventListener("click", tickScene);
+    document.getElementById("refreshBtn").addEventListener("click", refreshAll);
+
+    inboxList.addEventListener("click", async (event) => {
+      const btn = event.target.closest("button[data-action]");
+      if (!btn) return;
+      const inboxId = btn.getAttribute("data-inbox-id");
+      const action = btn.getAttribute("data-action");
+      if (!inboxId) return;
+
+      if (action === "publish") {
+        await publishInboxItem(inboxId);
+      } else if (action === "reject") {
+        await rejectInboxItem(inboxId);
+      }
+    });
+
+    refreshAll();
+  </script>
+</body>
+</html>
