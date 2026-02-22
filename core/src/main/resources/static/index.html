@@ -189,6 +189,12 @@
       white-space: pre-wrap;
       word-break: break-word;
     }
+    .payloadText {
+      max-height: 120px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
 
     pre#logs {
       margin: 0;
@@ -337,6 +343,18 @@
       } catch (_) {
         return String(s ?? "");
       }
+    }
+
+    function extractTextMaybe(payloadJson) {
+      try {
+        const parsed = JSON.parse(payloadJson);
+        if (parsed && typeof parsed === "object" && typeof parsed.text === "string") {
+          return parsed.text;
+        }
+      } catch (_) {
+        // ignore parse errors for non-json payloads
+      }
+      return null;
     }
 
     function log(message, payload) {
@@ -642,20 +660,28 @@
           return;
         }
 
-        eventsList.innerHTML = events.map((event) => `
-          <div class="item">
-            <div class="meta">
-              <span><b>#${escapeHtml(event.eventId)}</b></span>
-              <span>${escapeHtml(event.type)}</span>
-              <span>${escapeHtml(event.ts)}</span>
+        eventsList.innerHTML = events.map((event) => {
+          const eventText = extractTextMaybe(event.payloadJson);
+          return `
+            <div class="item">
+              <div class="meta">
+                <span><b>#${escapeHtml(event.eventId)}</b></span>
+                <span>${escapeHtml(event.type)}</span>
+                <span>${escapeHtml(event.ts)}</span>
+              </div>
+              <div class="meta">
+                <span>actor=${escapeHtml(event.actorId ?? "-")}</span>
+                <span>visibility=${escapeHtml(event.visibility)}</span>
+              </div>
+              ${eventText !== null ? `
+                <div><b>text:</b></div>
+                <div class="mono payloadText">${escapeHtml(eventText)}</div>
+              ` : ""}
+              <div><b>payload (json):</b></div>
+              <div class="mono payload">${escapeHtml(prettyJsonMaybe(event.payloadJson))}</div>
             </div>
-            <div class="meta">
-              <span>actor=${escapeHtml(event.actorId ?? "-")}</span>
-              <span>visibility=${escapeHtml(event.visibility)}</span>
-            </div>
-            <div class="mono payload">${escapeHtml(prettyJsonMaybe(event.payloadJson))}</div>
-          </div>
-        `).join("");
+          `;
+        }).join("");
       } catch (e) {
         eventsList.innerHTML = '<div class="empty">Failed to load events.</div>';
         log("load events failed", e.message);
