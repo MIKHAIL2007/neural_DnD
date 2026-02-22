@@ -4,8 +4,10 @@ import app.agents.AgentClient
 import app.model.AgentInvokeRequest
 import app.model.EventsResponse
 import app.model.PostEventRequest
+import app.model.UpdateInboxStatusRequest
 import app.model.Viewer
 import app.store.ContextBuilder
+import app.store.InboxStore
 import app.store.EventStore
 import app.store.SeedService
 import app.store.VisibilityRouter
@@ -165,6 +167,50 @@ fun main() {
                 )
 
                 call.respond(response)
+            }
+            get("/scenes/{sceneId}/inbox") {
+                val sceneId = call.parameters["sceneId"]
+                    ?: return@get call.respondText("sceneId missing", status = HttpStatusCode.BadRequest)
+
+                val statusParam = call.request.queryParameters["status"]?.trim()
+                val status = if (statusParam.isNullOrEmpty()) "pending" else statusParam
+
+                val limitParam = call.request.queryParameters["limit"]
+                val limit = if (limitParam == null) {
+                    50
+                } else {
+                    limitParam.toIntOrNull()
+                        ?: return@get call.respondText("invalid limit", status = HttpStatusCode.BadRequest)
+                }
+
+                if (limit <= 0) {
+                    return@get call.respondText("limit must be positive", status = HttpStatusCode.BadRequest)
+                }
+
+                val inboxItems = InboxStore.listByScene(
+                    sceneId = sceneId,
+                    status = status,
+                    limit = limit,
+                )
+                call.respond(inboxItems)
+            }
+            post("/inbox/{inboxId}/status") {
+                val inboxId = call.parameters["inboxId"]?.toLongOrNull()
+                    ?: return@post call.respondText("invalid inboxId", status = HttpStatusCode.BadRequest)
+
+                val req = call.receive<UpdateInboxStatusRequest>()
+                val newStatus = req.status.trim()
+                val allowedStatuses = setOf("pending", "rejected", "published")
+                if (newStatus !in allowedStatuses) {
+                    return@post call.respondText("invalid status", status = HttpStatusCode.BadRequest)
+                }
+
+                val updated = InboxStore.setStatus(inboxId = inboxId, status = newStatus)
+                if (updated == 0) {
+                    return@post call.respondText("inbox item not found", status = HttpStatusCode.NotFound)
+                }
+
+                call.respond(mapOf("ok" to true, "updated" to updated))
             }
         }
     }.start(wait = true)

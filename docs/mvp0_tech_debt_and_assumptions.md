@@ -96,6 +96,9 @@ This document captures **intentional MVP0 shortcuts** and **things that must be 
   - exists in DB, or
   - belongs to the requested scene.
 - Visibility checks rely purely on the `visibility` string comparisons.
+- **Dev shortcut (MVP0.3):** Inbox endpoints are DM-only debug APIs with no authentication:
+  - `GET /scenes/{sceneId}/inbox`
+  - `POST /inbox/{inboxId}/status`
 
 ### To revisit later (MVP1+)
 - Add auth and real roles (DM vs Player).
@@ -117,11 +120,17 @@ This document captures **intentional MVP0 shortcuts** and **things that must be 
   - This is for integration testing only; it must be replaced by DM inbox + publish-gate in MVP0.3/MVP0.4.
 - **Dev shortcut (MVP0.2):** Core exposes a temporary debug endpoint that returns the assembled `ContextPacket` for a character (DM-only debugging).
   - This is for verifying Context Assembly Rules (Global Spec 6.3) and must not be treated as a stable public API.
+- **Dev shortcut (MVP0.3):** DM-only inbox debug APIs exist with no authentication:
+  - `GET /scenes/{sceneId}/inbox?status=pending&limit=50`
+  - `POST /inbox/{inboxId}/status` with `{ "status": "pending|rejected|published" }`
+- `published` in inbox (MVP0.3) is only a status flag; it does not publish content into the canonical event log (`events`) yet.
+  - Real publish-gate + event log writing comes in MVP0.4.
 
 ### To revisit later
 - Formalize ContextPacket schema (Global Spec 6.3) and validate at the boundary.
 - Stronger schema validation + logging of invalid AgentResponse.
 - Keep context packing in Core (recommended for safety) or clearly define ownership.
+  - Real publish-gate + event log writing is MVP0.4.
 
 ---
 
