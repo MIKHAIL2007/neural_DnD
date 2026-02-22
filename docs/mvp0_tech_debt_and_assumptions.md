@@ -20,6 +20,8 @@ This document captures **intentional MVP0 shortcuts** and **things that must be 
   - `inbox_items.agent_response_json` (TEXT)
 - Schema is managed via **Flyway SQL migrations**.
 - Data access uses **Exposed v1** (note: Exposed 1.0 uses `org.jetbrains.exposed.v1.*` packages, and `Database.connect` is under `org.jetbrains.exposed.v1.jdbc.Database`).
+- `inbox_items.agent_response_json` stores `AgentResponse` as raw JSON text (serialized via kotlinx.serialization) for MVP0 simplicity.
+  - Later we may want stronger schema/versioning or typed storage (e.g., jsonb + schema registry).
 
 ### To revisit later (MVP1+)
 - Move to **Postgres** (or other server DB) when concurrency/split-party grows.
@@ -142,6 +144,8 @@ This document captures **intentional MVP0 shortcuts** and **things that must be 
 - Minimal Core endpoints for seeding and reading/writing events (A5).
 - No DM Console UI yet (coming MVP0.4).
 - Realtime not implemented yet (SSE planned for MVP0.4).
+- Inbox item `status` is currently stored as a free-form string (`pending|published|rejected`) rather than an enum/constant set.
+  - Later we should centralize status constants (or use an enum) to prevent typos and make transitions explicit.
 
 ### To revisit later
 - Stronger API contracts (OpenAPI/shared schemas) once endpoints stabilize.
