@@ -1,0 +1,176 @@
+# MVP0 Temporary Decisions, Assumptions, and Tech Debt (Living List)
+
+This document captures **intentional MVP0 shortcuts** and **things that must be revisited** later, so we don’t forget why something was “good enough for MVP0” but may break or limit MVP1+.
+
+**Project sources of truth**
+- Principles/spec: `docs/dnd_neural_global_spec_v0_3.md`
+- Roadmap: `docs/dnd_neural_roadmap_mvps_mvp0_v0_1.md`
+- MVP0 staged plan: `docs/mvp0_implementation_spec_staged_v0_1.md`
+
+---
+
+## 1) Storage / DB
+
+### MVP0 choices
+- **SQLite file DB** for local dev and MVP0 runs.
+- DB file stored under `core/data/mvp0.sqlite` (local runtime artifact; do not commit to git).
+- DB is **persistent across server restarts**, so old scenes/events remain unless explicitly reset.
+- JSON payloads stored as **TEXT** columns:
+  - `events.payload_json` (TEXT)
+  - `inbox_items.agent_response_json` (TEXT)
+- Schema is managed via **Flyway SQL migrations**.
+- Data access uses **Exposed v1** (note: Exposed 1.0 uses `org.jetbrains.exposed.v1.*` packages, and `Database.connect` is under `org.jetbrains.exposed.v1.jdbc.Database`).
+
+### To revisit later (MVP1+)
+- Move to **Postgres** (or other server DB) when concurrency/split-party grows.
+- Add **connection pool** (e.g., HikariCP) when not using SQLite / when concurrency rises.
+- Consider typed JSON columns (Postgres `jsonb`) and/or typed event payloads.
+- Re-check FK/index strategy as volume grows (event log can become large).
+- Add dev tooling to reset/seed DB deterministically (optional).
+
+---
+
+## 2) Event Log & Visibility
+
+### MVP0 choices
+- Event log is the canonical record of “what happened”.
+- Visibility is represented as **string tags**:
+  - `dm_only`
+  - `scene:<sceneId>`
+  - `character:<characterId>`
+  - `party`
+- Visibility routing is implemented **in SQL** using `visibility IN (...)` for characters (no post-filtering).
+
+### To revisit later (MVP1+)
+- If visibility/senses become more complex (distance/hearing/occlusion), the visibility model may need:
+  - structured visibility rules, not just string tags
+  - additional derived events (e.g., “heard but not seen”) or a policy engine
+- Keep visibility rules as the **only** gate for what agents can know (Global Spec 6.3).
+
+---
+
+## 3) IDs, timestamps, and formatting
+
+### MVP0 choices
+- IDs are UUID strings (sessionId/sceneId/characterId).
+- Timestamps stored as TEXT in DB (ISO-8601 strings).
+
+### To revisit later
+- Optional: add readable prefixes (e.g., `scene-...`) for logs.
+- Consider storing timestamps as epoch millis or DB timestamp types while keeping ISO-8601 at the API boundary.
+
+---
+
+## 4) API payloads and serialization
+
+### MVP0 choices
+- API returns `Event.payloadJson` as a **raw JSON string**, not a typed object.
+  - This keeps event schema flexible and MVP0 iteration fast.
+  - It also means clients must treat `payloadJson` as an opaque string.
+- The `Event` Kotlin data class is currently used both as:
+  - the **DB-mapped domain model** (EventStore/Router results), and
+  - the **API DTO** returned by endpoints.
+- Therefore `Event` is annotated with `@Serializable` so Ktor JSON can serialize it.
+
+### To revisit later (MVP1+)
+- Split models:
+  - DB/domain model (internal)
+  - API DTO model (external, versioned)
+- Replace `payloadJson: String` with a structured payload strategy:
+  - `JsonElement`, or
+  - typed sealed classes per event type, or
+  - `jsonb` + schema registry
+- Consider adding OpenAPI / shared schema generation once endpoints stabilize.
+
+---
+
+## 5) API trust and validation
+
+### MVP0 choices
+- No authentication/authorization.
+- `viewer` query parameter is **trusted input**:
+  - `viewer=dm` or `viewer=character:<id>`
+- We do **not** validate that `characterId`:
+  - exists in DB, or
+  - belongs to the requested scene.
+- Visibility checks rely purely on the `visibility` string comparisons.
+
+### To revisit later (MVP1+)
+- Add auth and real roles (DM vs Player).
+- Validate viewer identity and scene membership:
+  - `characterId` must exist
+  - must belong to `sceneId`
+- Consider replacing free-form visibility strings with structured fields and validations.
+
+---
+
+## 6) Agent Engine integration
+
+### MVP0 choices
+- Python Agent Engine is a separate service with `POST /agent/respond` returning a **stub AgentResponse** (4 channels + bid/meta).
+- Core is the only writer of canonical events; Agent Engine **does not write** to the event log.
+
+### To revisit later
+- Formalize ContextPacket schema (Global Spec 6.3) and validate at the boundary.
+- Stronger schema validation + logging of invalid AgentResponse.
+- Keep context packing in Core (recommended for safety) or clearly define ownership.
+
+---
+
+## 7) Director / Turn-taking
+
+### MVP0 choices
+- Director selects 0–2 candidates per tick based on bids (Global Spec 8.4).
+- “Pause is allowed” is a first-class outcome.
+
+### To revisit later
+- Tune thresholds (silence/interrupt delta) based on play logs.
+- Add fairness/tie-breaks (“time since last spoke”) if needed.
+- Expand bid modes and action pipeline (MVP2+).
+
+---
+
+## 8) API & UI (product assumptions)
+
+### MVP0 choices
+- Minimal Core endpoints for seeding and reading/writing events (A5).
+- No DM Console UI yet (coming MVP0.4).
+- Realtime not implemented yet (SSE planned for MVP0.4).
+
+### To revisit later
+- Stronger API contracts (OpenAPI/shared schemas) once endpoints stabilize.
+- Realtime transport: SSE is MVP0-friendly; WebSocket may be needed later.
+
+---
+
+## 9) Testing strategy
+
+### MVP0 choices
+- Unit tests focus on **hard invariants**:
+  - visibility routing prevents leaks
+  - event store ordering and since filtering
+
+### To revisit later
+- Avoid tests mutating the same local DB file:
+  - use temp DB per test or in-memory mode where possible
+- Add integration tests for end-to-end pipeline “seed → DM events → tick → inbox → publish” (MVP0.4–0.5).
+
+---
+
+## 10) Known MVP0 shortcuts (quick list)
+- SQLite (local file) instead of Postgres
+- DB persists across restarts (no automatic reset)
+- JSON stored as TEXT in DB
+- API returns payloadJson as raw string
+- Visibility tags as strings
+- No auth; viewer identity is trusted input; no membership validation
+- Agent Engine stub responses (no real LLM yet)
+- Minimal endpoints, no UI yet
+- Basic tests only (no full e2e pipeline yet)
+- Event model currently doubles as API DTO (will split later)
+- Membership validation implemented in ContextBuilder, but not in HTTP event-feed endpoints yet”.
+
+---
+
+## Updating this document
+Whenever we say “ok for MVP0, but later we must change X”, add a bullet here under the relevant section.
