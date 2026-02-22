@@ -169,7 +169,8 @@ This document captures **intentional MVP0 shortcuts** and **things that must be 
 ### To revisit later
 - Stronger API contracts (OpenAPI/shared schemas) once endpoints stabilize.
 - Realtime transport: SSE is MVP0-friendly; WebSocket may be needed later.
-
+- **Design choice (MVP0 UI):** `state_observable` stays DM-only in inbox during MVP0 (not automatically published into canonical `events`).
+  - Later we may publish it as a separate canonical action event (e.g., `PC_ACTION`) or as a structured field alongside `PC_SAY`, so visible actions are not mixed with dialogue text.
 ---
 
 ## 9) Testing strategy

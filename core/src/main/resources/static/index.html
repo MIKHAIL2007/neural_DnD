@@ -37,7 +37,7 @@
       min-width: 0;
       height: calc(100vh - 56px); /* минус заголовок */
       display: grid;
-      grid-template-rows: auto 1fr 220px; /* controls, main, logs */
+      grid-template-rows: auto auto 1fr 220px; /* controls, dm input, main, logs */
       gap: 12px;
     }
 
@@ -77,7 +77,9 @@
       color: var(--muted);
     }
 
-    .field input {
+    .field input,
+    .field select,
+    .field textarea {
       width: 100%;
       border: 1px solid var(--border);
       border-radius: 8px;
@@ -86,6 +88,20 @@
       background: #fff;
       color: var(--text);
       min-width: 0;
+    }
+    .field textarea {
+      resize: vertical;
+      min-height: 92px;
+    }
+
+    .dm-grid {
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    }
+    .dm-text-field {
+      grid-column: 1 / -1;
+    }
+    .hidden {
+      display: none;
     }
 
     button {
@@ -214,6 +230,40 @@
       </div>
     </section>
 
+    <section class="panel">
+      <h3>DM Input</h3>
+      <div class="controls dm-grid">
+        <div class="field">
+          <label for="dmEventType">event type</label>
+          <select id="dmEventType">
+            <option value="DM_FRAME">DM_FRAME</option>
+            <option value="DM_NARRATION" selected>DM_NARRATION</option>
+            <option value="NPC_SAY">NPC_SAY</option>
+            <option value="SYSTEM">SYSTEM</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="dmVisibilityMode">visibility</label>
+          <select id="dmVisibilityMode">
+            <option value="scene" selected>scene</option>
+            <option value="dm_only">dm_only</option>
+            <option value="character">character:&lt;id&gt;</option>
+          </select>
+        </div>
+        <div class="field hidden" id="dmCharacterWrap">
+          <label for="dmCharacterId">characterId</label>
+          <input id="dmCharacterId" type="text" placeholder="character id">
+        </div>
+        <div class="field dm-text-field">
+          <label for="dmText">text</label>
+          <textarea id="dmText" placeholder="DM narration / frame / npc line"></textarea>
+        </div>
+        <div class="buttons">
+          <button id="dmPostBtn" class="primary">Post DM Event</button>
+        </div>
+      </div>
+    </section>
+
     <section class="split">
       <div class="panel">
         <h3>Inbox (pending)</h3>
@@ -236,6 +286,11 @@
     const sceneInput = document.getElementById("sceneId");
     const maxEventsInput = document.getElementById("maxEvents");
     const inboxLimitInput = document.getElementById("inboxLimit");
+    const dmEventType = document.getElementById("dmEventType");
+    const dmVisibilityMode = document.getElementById("dmVisibilityMode");
+    const dmCharacterWrap = document.getElementById("dmCharacterWrap");
+    const dmCharacterIdInput = document.getElementById("dmCharacterId");
+    const dmTextInput = document.getElementById("dmText");
     const inboxList = document.getElementById("inboxList");
     const eventsList = document.getElementById("eventsList");
     const logsEl = document.getElementById("logs");
@@ -298,6 +353,14 @@
       return Number.isFinite(n) && n > 0 ? n : 50;
     }
 
+    function updateVisibilityModeUI() {
+      if (dmVisibilityMode.value === "character") {
+        dmCharacterWrap.classList.remove("hidden");
+      } else {
+        dmCharacterWrap.classList.add("hidden");
+      }
+    }
+
     async function seedMvp0() {
       try {
         const data = await requestJson("/seed/mvp0", { method: "POST" });
@@ -333,6 +396,57 @@
         await refreshAll();
       } catch (e) {
         log("tick failed", e.message);
+      }
+    }
+
+    async function postDmEvent() {
+      const sceneId = getSceneId();
+      const sessionId = getSessionId();
+      if (!sceneId || !sessionId) {
+        log("dm post skipped: sceneId and sessionId are required");
+        return;
+      }
+
+      const type = dmEventType.value;
+      const text = dmTextInput.value.trim();
+      if (!text) {
+        log("dm post skipped: text is required");
+        return;
+      }
+
+      let visibility;
+      if (dmVisibilityMode.value === "scene") {
+        visibility = `scene:${sceneId}`;
+      } else if (dmVisibilityMode.value === "dm_only") {
+        visibility = "dm_only";
+      } else {
+        const dmCharacterId = dmCharacterIdInput.value.trim();
+        if (!dmCharacterId) {
+          log("dm post skipped: characterId is required for character visibility");
+          return;
+        }
+        visibility = `character:${dmCharacterId}`;
+      }
+
+      const payloadJson = JSON.stringify({ text });
+      const body = {
+        sessionId,
+        type,
+        payloadJson,
+        visibility,
+      };
+
+      try {
+        const data = await requestJson(`/scenes/${encodeURIComponent(sceneId)}/events`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        log("dm post ok", data);
+        dmTextInput.value = "";
+        await refreshAll();
+      } catch (e) {
+        log("dm post failed", e.message);
       }
     }
 
@@ -379,8 +493,15 @@
         }
 
         inboxList.innerHTML = items.map((item) => {
-          const reason = item.agentResponse ? item.agentResponse.reason : "";
-          const text = item.agentResponse ? item.agentResponse.observable_text : "";
+          const response = item.agentResponse || {};
+          const reason = response.reason || "";
+          const text = response.observable_text || "";
+          const privateThoughts = response.private_thoughts || "";
+          const oocToDm = response.ooc_to_dm || "";
+          const planIntent = response.plan_intent || "";
+          const bidToSpeak = response.bid_to_speak ?? "";
+          const mode = response.mode || "";
+          const stateObservable = response.state_observable ?? "";
           return `
             <div class="item">
               <div class="meta">
@@ -389,10 +510,21 @@
                 <span>rank=${escapeHtml(item.directorRank ?? "-")}</span>
                 <span>character=${escapeHtml(item.characterId)}</span>
               </div>
+              <div class="meta">
+                <span>bid=${escapeHtml(bidToSpeak)}</span>
+                <span>mode=${escapeHtml(mode)}</span>
+                <span>state_observable=${escapeHtml(stateObservable || "-")}</span>
+              </div>
               <div><b>observable_text:</b></div>
               <div class="mono">${escapeHtml(text)}</div>
               <div><b>reason:</b></div>
               <div class="mono">${escapeHtml(reason)}</div>
+              <div><b>private_thoughts:</b></div>
+              <div class="mono">${escapeHtml(privateThoughts)}</div>
+              <div><b>ooc_to_dm:</b></div>
+              <div class="mono">${escapeHtml(oocToDm)}</div>
+              <div><b>plan_intent:</b></div>
+              <div class="mono">${escapeHtml(planIntent)}</div>
               <div class="buttons" style="margin-top:8px;">
                 <button class="primary" data-action="publish" data-inbox-id="${escapeHtml(item.inboxId)}">Publish</button>
                 <button class="danger" data-action="reject" data-inbox-id="${escapeHtml(item.inboxId)}">Reject</button>
@@ -449,7 +581,9 @@
 
     document.getElementById("seedBtn").addEventListener("click", seedMvp0);
     document.getElementById("tickBtn").addEventListener("click", tickScene);
+    document.getElementById("dmPostBtn").addEventListener("click", postDmEvent);
     document.getElementById("refreshBtn").addEventListener("click", refreshAll);
+    dmVisibilityMode.addEventListener("change", updateVisibilityModeUI);
 
     inboxList.addEventListener("click", async (event) => {
       const btn = event.target.closest("button[data-action]");
@@ -465,6 +599,7 @@
       }
     });
 
+    updateVisibilityModeUI();
     refreshAll();
   </script>
 </body>
