@@ -97,6 +97,15 @@
     .dm-grid {
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     }
+    #dmInputPanel {
+      padding: 8px 10px;
+    }
+    #dmInputPanel .controls {
+      gap: 8px;
+    }
+    #dmText {
+      min-height: 64px;
+    }
     .dm-text-field {
       grid-column: 1 / -1;
     }
@@ -174,6 +183,12 @@
       margin: 6px 0 0;
       overflow: auto;
     }
+    .payload {
+      max-height: 140px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
 
     pre#logs {
       margin: 0;
@@ -230,7 +245,7 @@
       </div>
     </section>
 
-    <section class="panel">
+    <section class="panel" id="dmInputPanel">
       <h3>DM Input</h3>
       <div class="controls dm-grid">
         <div class="field">
@@ -251,12 +266,16 @@
           </select>
         </div>
         <div class="field hidden" id="dmCharacterWrap">
+          <label for="dmCharacterSelect">characterId (from last seed)</label>
+          <select id="dmCharacterSelect">
+            <option value="">(select from last seed)</option>
+          </select>
           <label for="dmCharacterId">characterId</label>
           <input id="dmCharacterId" type="text" placeholder="character id">
         </div>
         <div class="field dm-text-field">
           <label for="dmText">text</label>
-          <textarea id="dmText" placeholder="DM narration / frame / npc line"></textarea>
+          <textarea id="dmText" rows="3" placeholder="DM narration / frame / npc line"></textarea>
         </div>
         <div class="buttons">
           <button id="dmPostBtn" class="primary">Post DM Event</button>
@@ -271,6 +290,12 @@
       </div>
       <div class="panel">
         <h3>Events (DM view)</h3>
+        <div class="field" style="max-width: 360px; margin-bottom: 8px;">
+          <label for="eventsViewer">viewer</label>
+          <select id="eventsViewer">
+            <option value="dm" selected>dm</option>
+          </select>
+        </div>
         <div id="eventsList" class="list"></div>
       </div>
     </section>
@@ -289,9 +314,11 @@
     const dmEventType = document.getElementById("dmEventType");
     const dmVisibilityMode = document.getElementById("dmVisibilityMode");
     const dmCharacterWrap = document.getElementById("dmCharacterWrap");
+    const dmCharacterSelect = document.getElementById("dmCharacterSelect");
     const dmCharacterIdInput = document.getElementById("dmCharacterId");
     const dmTextInput = document.getElementById("dmText");
     const inboxList = document.getElementById("inboxList");
+    const eventsViewerSelect = document.getElementById("eventsViewer");
     const eventsList = document.getElementById("eventsList");
     const logsEl = document.getElementById("logs");
 
@@ -302,6 +329,14 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+    }
+
+    function prettyJsonMaybe(s) {
+      try {
+        return JSON.stringify(JSON.parse(s), null, 2);
+      } catch (_) {
+        return String(s ?? "");
+      }
     }
 
     function log(message, payload) {
@@ -361,12 +396,64 @@
       }
     }
 
+    function populatePcDropdown(pcIds) {
+      if (!dmCharacterSelect) {
+        log("dmCharacterSelect missing in DOM");
+        return;
+      }
+
+      dmCharacterSelect.innerHTML = "";
+
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "(select from last seed)";
+      dmCharacterSelect.appendChild(placeholder);
+
+      if (!Array.isArray(pcIds)) return;
+      for (const pcId of pcIds) {
+        const option = document.createElement("option");
+        option.value = pcId;
+        option.textContent = pcId;
+        dmCharacterSelect.appendChild(option);
+      }
+    }
+
+    function populateEventsViewer(pcIds) {
+      if (!eventsViewerSelect) {
+        log("eventsViewer select missing in DOM");
+        return;
+      }
+
+      const current = eventsViewerSelect.value || "dm";
+      eventsViewerSelect.innerHTML = "";
+
+      const values = ["dm"];
+      if (Array.isArray(pcIds)) {
+        for (const pcId of pcIds) {
+          values.push(`character:${pcId}`);
+        }
+      }
+
+      let hasCurrent = false;
+      for (const value of values) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = value;
+        eventsViewerSelect.appendChild(option);
+        if (value === current) hasCurrent = true;
+      }
+
+      eventsViewerSelect.value = hasCurrent ? current : "dm";
+    }
+
     async function seedMvp0() {
       try {
         const data = await requestJson("/seed/mvp0", { method: "POST" });
         sessionInput.value = data.sessionId || "";
         sceneInput.value = data.sceneId || "";
         log("seed ok", data);
+        populatePcDropdown(data.pcIds);
+        populateEventsViewer(data.pcIds);
         await refreshAll();
       } catch (e) {
         log("seed failed", e.message);
@@ -545,7 +632,8 @@
         return;
       }
 
-      const url = `/scenes/${encodeURIComponent(sceneId)}/events?viewer=dm`;
+      const viewer = eventsViewerSelect ? (eventsViewerSelect.value || "dm") : "dm";
+      const url = `/scenes/${encodeURIComponent(sceneId)}/events?viewer=${encodeURIComponent(viewer)}`;
       try {
         const data = await requestJson(url, { method: "GET" });
         const events = Array.isArray(data.events) ? data.events.slice().reverse() : [];
@@ -565,7 +653,7 @@
               <span>actor=${escapeHtml(event.actorId ?? "-")}</span>
               <span>visibility=${escapeHtml(event.visibility)}</span>
             </div>
-            <div class="mono">${escapeHtml(event.payloadJson)}</div>
+            <div class="mono payload">${escapeHtml(prettyJsonMaybe(event.payloadJson))}</div>
           </div>
         `).join("");
       } catch (e) {
@@ -584,6 +672,23 @@
     document.getElementById("dmPostBtn").addEventListener("click", postDmEvent);
     document.getElementById("refreshBtn").addEventListener("click", refreshAll);
     dmVisibilityMode.addEventListener("change", updateVisibilityModeUI);
+    if (dmCharacterSelect) {
+      dmCharacterSelect.addEventListener("change", () => {
+        if (dmCharacterSelect.value && dmCharacterIdInput) {
+          dmCharacterIdInput.value = dmCharacterSelect.value;
+        }
+      });
+    } else {
+      log("dmCharacterSelect not found: dropdown sync disabled");
+    }
+    if (eventsViewerSelect) {
+      eventsViewerSelect.addEventListener("change", async () => {
+        await loadEvents();
+        log("events viewer changed", eventsViewerSelect.value);
+      });
+    } else {
+      log("eventsViewer not found: events viewer selector disabled");
+    }
 
     inboxList.addEventListener("click", async (event) => {
       const btn = event.target.closest("button[data-action]");
@@ -599,6 +704,8 @@
       }
     });
 
+    populatePcDropdown([]);
+    populateEventsViewer([]);
     updateVisibilityModeUI();
     refreshAll();
   </script>
