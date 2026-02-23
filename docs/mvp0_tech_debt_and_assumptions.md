@@ -210,5 +210,28 @@ This document captures **intentional MVP0 shortcuts** and **things that must be 
 
 ---
 
+
+## MVP1 decisions locked (2026-02-23)
+
+We created `docs/mvp1_scope_and_acceptance_v0_1.md` and locked the following MVP1 policies:
+
+1) **`party` semantics (MVP1):** `party` means “all PCs in the *current scene only*”.
+  - Rationale: safe split-party by default (no cross-scene leaks).
+  - If we ever need “whole-session party”, introduce a new explicit tag (e.g., `session_party`) later (NOT in MVP1).
+
+2) **Viewer-specific memory is mandatory (MVP1):**
+  - `summaries`, `facts`, and `retrieval` are stored/built per viewer (`dm` vs `character:<id>`).
+  - Rationale: prevents visibility leaks by construction.
+
+3) **Retrieval MVP1 shortcut:** embeddings/vector DB are optional.
+  - MVP1 can ship with lexical/keyword/entity matching + recency boosting.
+  - Revisit embeddings in MVP2+ if quality demands it.
+
+4) **LLM integration (MVP1):** MVP1 must integrate at least one real LLM provider/model.
+  - MVP0 agent stub is no longer acceptable for validating 30–60 min recall.
+  - Must include timeouts/retries and strict AgentResponse validation + safe fallback.
+
+---
+
 ## Updating this document
 Whenever we say “ok for MVP0, but later we must change X”, add a bullet here under the relevant section.
