@@ -10,13 +10,9 @@ object ContextBuilder {
         sceneId: String,
         characterId: String,
         maxEvents: Int = 60,
+        character: Character? = null,
     ): ContextPacket {
-        val character = CharacterStore.getCharacter(characterId)
-            ?: throw IllegalArgumentException("Character not found: $characterId")
-
-        if (character.sceneId != sceneId) {
-            throw IllegalArgumentException("Character $characterId does not belong to scene $sceneId")
-        }
+        val validatedCharacter = character ?: CharacterStore.requireCharacterInScene(characterId, sceneId)
 
         val visibleEvents = VisibilityRouter.listVisibleEvents(
             viewer = Viewer.Character(characterId),
@@ -56,8 +52,8 @@ object ContextBuilder {
             characterId = characterId,
             sceneBrief = sceneBrief,
             visibleEventsTail = contextEvents,
-            characterBibleImmutable = character.bibleImmutable,
-            characterBibleMutable = character.bibleMutable,
+            characterBibleImmutable = validatedCharacter.bibleImmutable,
+            characterBibleMutable = validatedCharacter.bibleMutable,
             outputContract = outputContract,
         )
     }

@@ -2,18 +2,32 @@ package app
 
 import app.agents.AgentClient
 import app.model.AgentInvokeRequest
+import app.model.CreateSceneRequest
+import app.model.CreateSceneResponse
 import app.model.EventsResponse
+import app.model.MoveCharacterRequest
+import app.model.MoveCharacterResponse
 import app.model.PublishInboxResponse
 import app.model.PostEventRequest
+import app.model.SceneParticipantSummary
+import app.model.SceneParticipantsResponse
+import app.model.SessionSceneSummary
+import app.model.SessionScenesResponse
 import app.model.UpdateInboxStatusRequest
 import app.model.UpdateInboxStatusResponse
 import app.model.Viewer
 import app.store.ContextBuilder
+import app.store.CannotMoveAcrossSessionsException
+import app.store.CharacterNotFoundException
+import app.store.CharacterSceneMismatchException
+import app.store.CharacterStore
 import app.store.EventStore
 import app.store.InboxStore
 import app.store.SceneStore
+import app.store.SceneNotFoundException
 import app.store.SeedService
 import app.store.VisibilityRouter
+import app.store.SessionNotFoundException
 import app.tick.CandidateDto
 import app.tick.DecisionDto
 import app.tick.SceneTickService
@@ -45,6 +59,103 @@ fun main() {
         routing {
             get("/health") {
                 call.respond(HttpStatusCode.OK, HealthResponse(ok = true))
+            }
+            get("/sessions/{sessionId}/scenes") {
+                val sessionId = call.parameters["sessionId"]
+                    ?: return@get call.respondText("sessionId missing", status = HttpStatusCode.BadRequest)
+
+                if (!SceneStore.sessionExists(sessionId)) {
+                    return@get call.respondText("session not found", status = HttpStatusCode.NotFound)
+                }
+
+                val scenes = SceneStore.listScenes(sessionId)
+                    .map { scene ->
+                        SessionSceneSummary(
+                            sceneId = scene.sceneId,
+                            name = scene.name,
+                            createdAt = scene.createdAt,
+                        )
+                    }
+
+                call.respond(
+                    SessionScenesResponse(
+                        sessionId = sessionId,
+                        scenes = scenes,
+                    ),
+                )
+            }
+            post("/sessions/{sessionId}/scenes") {
+                val sessionId = call.parameters["sessionId"]
+                    ?: return@post call.respondText("sessionId missing", status = HttpStatusCode.BadRequest)
+
+                val req = call.receive<CreateSceneRequest>()
+                val name = req.name.trim()
+                if (name.isEmpty()) {
+                    return@post call.respondText("name is required", status = HttpStatusCode.BadRequest)
+                }
+
+                val created = try {
+                    SceneStore.createScene(sessionId = sessionId, name = name)
+                } catch (e: SessionNotFoundException) {
+                    return@post call.respondText("session not found", status = HttpStatusCode.NotFound)
+                }
+
+                call.respond(CreateSceneResponse(sessionId, created.sceneId, created.name, created.createdAt))
+            }
+            post("/characters/{characterId}/move") {
+                val characterId = call.parameters["characterId"]
+                    ?: return@post call.respondText("characterId missing", status = HttpStatusCode.BadRequest)
+
+                val req = call.receive<MoveCharacterRequest>()
+                val toSceneId = req.toSceneId.trim()
+                if (toSceneId.isEmpty()) {
+                    return@post call.respondText("toSceneId is required", status = HttpStatusCode.BadRequest)
+                }
+
+                val moved = try {
+                    CharacterStore.moveCharacter(characterId = characterId, toSceneId = toSceneId)
+                } catch (e: CharacterNotFoundException) {
+                    return@post call.respondText(e.message ?: "character not found", status = HttpStatusCode.NotFound)
+                } catch (e: SceneNotFoundException) {
+                    return@post call.respondText(e.message ?: "scene not found", status = HttpStatusCode.NotFound)
+                } catch (e: CannotMoveAcrossSessionsException) {
+                    return@post call.respondText(
+                        e.message ?: "cannot move across sessions",
+                        status = HttpStatusCode.Conflict,
+                    )
+                }
+
+                call.respond(
+                    MoveCharacterResponse(
+                        characterId = moved.characterId,
+                        fromSceneId = moved.fromSceneId,
+                        toSceneId = moved.toSceneId,
+                    ),
+                )
+            }
+            get("/scenes/{sceneId}/participants") {
+                val sceneId = call.parameters["sceneId"]
+                    ?: return@get call.respondText("sceneId missing", status = HttpStatusCode.BadRequest)
+
+                if (!SceneStore.sceneExists(sceneId)) {
+                    return@get call.respondText("scene not found", status = HttpStatusCode.NotFound)
+                }
+
+                val participants = CharacterStore.listByScene(sceneId)
+                    .map { character ->
+                        SceneParticipantSummary(
+                            characterId = character.characterId,
+                            role = character.role,
+                            name = character.name,
+                        )
+                    }
+
+                call.respond(
+                    SceneParticipantsResponse(
+                        sceneId = sceneId,
+                        participants = participants,
+                    ),
+                )
             }
             get("/scenes/{sceneId}/events") {
                 val sceneId = call.parameters["sceneId"]
@@ -103,6 +214,17 @@ fun main() {
                 val characterId = call.parameters["characterId"]
                     ?: return@post call.respondText("characterId missing", status = HttpStatusCode.BadRequest)
 
+                val character = try {
+                    CharacterStore.requireCharacterInScene(characterId = characterId, sceneId = sceneId)
+                } catch (e: CharacterNotFoundException) {
+                    return@post call.respondText(e.message ?: "character not found", status = HttpStatusCode.NotFound)
+                } catch (e: CharacterSceneMismatchException) {
+                    return@post call.respondText(
+                        e.message ?: "character does not belong to scene",
+                        status = HttpStatusCode.Conflict,
+                    )
+                }
+
                 val req = call.receive<AgentInvokeRequest>()
 
                 val context = try {
@@ -111,6 +233,7 @@ fun main() {
                         sceneId = sceneId,
                         characterId = characterId,
                         maxEvents = req.maxEvents,
+                        character = character,
                     )
                 } catch (e: IllegalArgumentException) {
                     return@post call.respondText(e.message ?: "invalid request", status = HttpStatusCode.BadRequest)
@@ -125,6 +248,17 @@ fun main() {
                 val characterId = call.parameters["characterId"]
                     ?: return@post call.respondText("characterId missing", status = HttpStatusCode.BadRequest)
 
+                val character = try {
+                    CharacterStore.requireCharacterInScene(characterId = characterId, sceneId = sceneId)
+                } catch (e: CharacterNotFoundException) {
+                    return@post call.respondText(e.message ?: "character not found", status = HttpStatusCode.NotFound)
+                } catch (e: CharacterSceneMismatchException) {
+                    return@post call.respondText(
+                        e.message ?: "character does not belong to scene",
+                        status = HttpStatusCode.Conflict,
+                    )
+                }
+
                 val req = call.receive<AgentInvokeRequest>()
 
                 val context = try {
@@ -132,7 +266,8 @@ fun main() {
                         sessionId = req.sessionId,
                         sceneId = sceneId,
                         characterId = characterId,
-                        maxEvents = req.maxEvents
+                        maxEvents = req.maxEvents,
+                        character = character,
                     )
                 } catch (e: IllegalArgumentException) {
                     return@post call.respondText(e.message ?: "invalid request", status = HttpStatusCode.BadRequest)

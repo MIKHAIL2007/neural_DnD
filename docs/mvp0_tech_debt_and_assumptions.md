@@ -48,7 +48,10 @@ This document captures **intentional MVP0 shortcuts** and **things that must be 
   - structured visibility rules, not just string tags
   - additional derived events (e.g., “heard but not seen”) or a policy engine
 - Keep visibility rules as the **only** gate for what agents can know (Global Spec 6.3).
-
+- - **Visibility tag format assumption:** `events.visibility` is currently treated as a **single tag string** (e.g. exactly `party`), not a list of tags.
+- MVP1.1.2 adds event-level filtering for `party` using string equality (`visibility == "party"`).
+- If we ever introduce **multi-tag / composite visibility** (e.g. `["party","dm_only"]` or `"party,dm_only"`), we must refactor visibility parsing and routing (both SQL prefilter and post-filter) to avoid leaks.
+- Current implementation relies on exact match for `party` and will not catch composite values.
 ---
 
 ## 3) IDs, timestamps, and formatting
@@ -230,6 +233,47 @@ We created `docs/mvp1_scope_and_acceptance_v0_1.md` and locked the following MVP
 4) **LLM integration (MVP1):** MVP1 must integrate at least one real LLM provider/model.
   - MVP0 agent stub is no longer acceptable for validating 30–60 min recall.
   - Must include timeouts/retries and strict AgentResponse validation + safe fallback.
+
+---
+
+## MVP1.1.2 decision/assumption update (2026-02-23)
+
+- **`party` is scene-scoped (`scene-party`)** and enforced in `VisibilityRouter` (SSOT for visibility routing).
+- **MVP1.1.2-fix:** `party` is checked as an event-level rule:
+  - show `party` event only when `viewerSceneId == event.sceneId`.
+  - `viewerSceneId` may be resolved via `CharacterStore.getCharacter(viewer.characterId)` as MVP1.1.2 shortcut.
+  - if viewer character is missing, only `party` events are denied by default.
+
+### Replaced/closed in MVP1.1.2
+- In `## 5) API trust and validation` (MVP0 choices), the shortcut “Visibility checks rely purely on the `visibility` string comparisons.” is now **partially closed** for character viewers in `VisibilityRouter`.
+  - `party` now uses explicit scene-membership semantics (`viewerSceneId == event.sceneId`) at event filtering time.
+- The temporary policy “character cannot read other-scene events at all” (implemented as early `return emptyList()`) is **replaced/closed in MVP1.1.2-fix**.
+  - Rationale: this policy was too strict for future character history/memory reads; split-party anti-leak for `party` is preserved by event-level filtering.
+
+---
+
+## MVP1.1.3 decision/assumption update (2026-02-23)
+
+- Added dev read-only multi-scene endpoints (no auth, dev-only):
+  - `GET /sessions/{sessionId}/scenes`
+  - `GET /scenes/{sceneId}/participants`
+- Endpoints return summary DTOs only (no `bible_immutable` / `bible_mutable` leakage).
+- `characterCount` for scene list is optional and not included in MVP1.1.3 (can be added later without migration).
+- Non-existing `sessionId` / `sceneId` behavior in MVP1.1.3:
+  - return `404` (`session not found` / `scene not found`) instead of empty list.
+
+---
+
+## MVP1.1.4 decision/assumption update (2026-02-23)
+
+- Added dev split-party operation endpoints (dev-only, no auth):
+  - `POST /sessions/{sessionId}/scenes`
+  - `POST /characters/{characterId}/move`
+- `move` is restricted to same-session moves only:
+  - source scene session and target scene session must match.
+  - cross-session move returns `409` with `cannot move across sessions`.
+- `move` idempotency policy in MVP1.1.4:
+  - if `toSceneId == current sceneId`, return `200` with identical `fromSceneId/toSceneId` and no DB change.
 
 ---
 
