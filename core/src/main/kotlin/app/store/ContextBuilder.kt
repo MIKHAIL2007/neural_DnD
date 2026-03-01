@@ -11,14 +11,26 @@ object ContextBuilder {
         characterId: String,
         maxEvents: Int = 60,
         character: Character? = null,
+        viewer: Viewer = Viewer.Character(characterId),
     ): ContextPacket {
         val validatedCharacter = character ?: CharacterStore.requireCharacterInScene(characterId, sceneId)
 
         val visibleEvents = VisibilityRouter.listVisibleEvents(
-            viewer = Viewer.Character(characterId),
+            viewer = viewer,
             sceneId = sceneId,
             sinceEventId = null,
             limit = maxEvents,
+        )
+
+        val viewerKey = when (viewer) {
+            Viewer.DM -> "dm"
+            is Viewer.Character -> "character:${viewer.characterId}"
+        }
+
+        val summary = SummariesStore.getLatest(
+            sceneId = sceneId,
+            viewerKey = viewerKey,
+            kind = SummariesStore.DEFAULT_KIND,
         )
 
         val contextEvents = visibleEvents.map { event ->
@@ -32,9 +44,9 @@ object ContextBuilder {
             )
         }
 
-        val lastFrame = contextEvents.lastOrNull { it.type == "DM_FRAME" }
-        val sceneBrief = if (lastFrame != null) {
-            "Current scene frame: ${lastFrame.payloadJson}"
+        val lastFramePayload = visibleEvents.lastOrNull { it.type == "DM_FRAME" }?.payloadJson
+        val sceneBrief = if (lastFramePayload != null) {
+            SummaryGenerationService.extractTextMaybe(lastFramePayload) ?: lastFramePayload
         } else {
             "Current scene: (no explicit frame yet)"
         }
@@ -54,6 +66,7 @@ object ContextBuilder {
             visibleEventsTail = contextEvents,
             characterBibleImmutable = validatedCharacter.bibleImmutable,
             characterBibleMutable = validatedCharacter.bibleMutable,
+            midSummary = summary?.content,
             outputContract = outputContract,
         )
     }

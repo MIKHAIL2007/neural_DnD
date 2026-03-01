@@ -17,3 +17,20 @@ class AgentResponse(BaseModel):
     mode: Literal["say", "interrupt", "stay_silent", "side_talk", "action"]
     reason: str
     state_observable: str
+
+
+class SummaryGenerateRequest(BaseModel):
+    viewer: str
+    kind: str = "mid_scene_v1"
+    scene_id: str | None = None
+    previous_summary: str | None = None
+    scene_brief: str
+    visible_events_tail: list[str] = Field(default_factory=list)
+    from_event_id: int | None = None
+    to_event_id: int | None = None
+
+
+class SummaryGenerationResponse(BaseModel):
+    content: str = Field(min_length=1)
+    fromEventId: int | None = None
+    toEventId: int | None = None

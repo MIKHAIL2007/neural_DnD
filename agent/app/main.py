@@ -5,8 +5,8 @@ from fastapi import FastAPI
 from fastapi import HTTPException
 
 from .config import SETTINGS
-from .llm_client import generate_agent_response
-from .models import AgentResponse, HealthResponse
+from .llm_client import generate_agent_response, generate_summary_response
+from .models import AgentResponse, HealthResponse, SummaryGenerateRequest, SummaryGenerationResponse
 
 
 if SETTINGS.llm_debug_log:
@@ -20,6 +20,12 @@ logger = logging.getLogger(__name__)
 app = FastAPI(title="dnd-neural-agent", version="0.2.0")
 
 
+def _model_dump(model: Any) -> dict[str, Any]:
+    if hasattr(model, "model_dump"):
+        return model.model_dump()
+    return model.dict()
+
+
 @app.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
     return HealthResponse(ok=True)
@@ -29,10 +35,23 @@ def health() -> HealthResponse:
 def respond(payload: dict[str, Any]) -> AgentResponse:
     try:
         raw_response = generate_agent_response(payload)
+        if hasattr(AgentResponse, "model_validate"):
+            return AgentResponse.model_validate(raw_response)
+        return AgentResponse.parse_obj(raw_response)
     except Exception as exc:
         if SETTINGS.llm_debug_log:
             logger.exception("llm request failed")
         raise HTTPException(status_code=502, detail="llm request failed") from exc
-    if hasattr(AgentResponse, "model_validate"):
-        return AgentResponse.model_validate(raw_response)
-    return AgentResponse.parse_obj(raw_response)
+
+
+@app.post("/agent/summarize", response_model=SummaryGenerationResponse)
+def summarize(payload: SummaryGenerateRequest) -> SummaryGenerationResponse:
+    try:
+        raw_response = generate_summary_response(_model_dump(payload))
+        if hasattr(SummaryGenerationResponse, "model_validate"):
+            return SummaryGenerationResponse.model_validate(raw_response)
+        return SummaryGenerationResponse.parse_obj(raw_response)
+    except Exception as exc:
+        if SETTINGS.llm_debug_log:
+            logger.exception("summary llm request failed")
+        raise HTTPException(status_code=502, detail="summary llm request failed") from exc

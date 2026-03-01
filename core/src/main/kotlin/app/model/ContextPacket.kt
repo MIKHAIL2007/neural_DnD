@@ -28,6 +28,9 @@ data class ContextPacket(
     val characterBibleImmutable: String,
     val characterBibleMutable: String,
 
+    // viewer-scoped mid-term scene summary, if present
+    val midSummary: String? = null,
+
     // short instruction string to enforce output format and rules
     val outputContract: String
 )

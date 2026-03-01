@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 RETRY_DELAY_S = 0.75
 MAX_VISIBLE_EVENTS = 10
+MAX_SUMMARY_VISIBLE_EVENTS = 120
 
 AGENT_RESPONSE_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -39,6 +40,17 @@ AGENT_RESPONSE_JSON_SCHEMA: dict[str, Any] = {
         "reason",
         "state_observable",
     ],
+    "additionalProperties": False,
+}
+
+SUMMARY_RESPONSE_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "content": {"type": "string"},
+        "fromEventId": {"type": ["integer", "null"]},
+        "toEventId": {"type": ["integer", "null"]},
+    },
+    "required": ["content", "fromEventId", "toEventId"],
     "additionalProperties": False,
 }
 
@@ -252,6 +264,101 @@ def _build_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _render_summary_visible_events(payload: dict[str, Any]) -> list[str]:
+    events = payload.get("visible_events_tail")
+    if not isinstance(events, list):
+        return []
+
+    rendered: list[str] = []
+    for event in events[-MAX_SUMMARY_VISIBLE_EVENTS:]:
+        rendered.append(_truncate(_to_compact_text(event), 320))
+    return rendered
+
+
+def _build_summary_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    viewer = _to_compact_text(payload.get("viewer")) or "unknown"
+    kind = _to_compact_text(payload.get("kind")) or "mid_scene_v1"
+    scene_id = _to_compact_text(payload.get("scene_id")) or "unknown"
+    scene_brief = _to_compact_text(payload.get("scene_brief")) or "No scene brief"
+    previous_summary = _to_compact_text(payload.get("previous_summary"))
+    from_event_id = _to_compact_text(payload.get("from_event_id")) or "null"
+    to_event_id = _to_compact_text(payload.get("to_event_id")) or "null"
+
+    event_lines = _render_summary_visible_events(payload)
+    if event_lines:
+        events_block = "\n".join(f"- {line}" for line in event_lines)
+    else:
+        events_block = "- (no visible events provided)"
+
+    system_prompt = (
+        "Scene Summary Contract (MVP1.4)\n"
+        "- Generate a viewer-scoped mid-term scene summary.\n"
+        "- The summary MUST reflect only the provided context: previous_summary, scene_brief, and visible_events_tail.\n"
+        "- Do NOT invent facts, outcomes, hidden information, NPC details, environment details, motives, or sensory details that are not explicitly present.\n"
+        "- Preserve viewer scoping exactly: do not infer events this viewer could not observe.\n"
+        "- If previous_summary is provided, merge it only when it remains consistent with the provided visible context.\n"
+        "- Keep uncertainty honest; if the input is sparse, say less rather than filling gaps.\n"
+        "- content must be 8-12 short bullet lines, separated by newline characters, and each line must start with \"- \".\n"
+        "- fromEventId and toEventId must copy the provided event range when available; otherwise return null.\n"
+        "- Return ONLY strict JSON matching the schema. No markdown, no code fences, no extra text.\n"
+    )
+
+    user_prompt = (
+        f"viewer: {viewer}\n"
+        f"kind: {kind}\n"
+        f"scene_id: {scene_id}\n"
+        f"from_event_id: {from_event_id}\n"
+        f"to_event_id: {to_event_id}\n\n"
+        f"previous_summary:\n{_truncate(previous_summary or '(none)', 2000)}\n\n"
+        f"scene_brief:\n{_truncate(scene_brief, 1500)}\n\n"
+        f"visible_events_tail (up to {MAX_SUMMARY_VISIBLE_EVENTS}):\n{events_block}\n"
+    )
+
+    return [
+        {
+            "role": "system",
+            "content": [{"type": "input_text", "text": system_prompt}],
+        },
+        {
+            "role": "user",
+            "content": [{"type": "input_text", "text": user_prompt}],
+        },
+    ]
+
+
+def _validate_summary_content_format(content: str) -> None:
+    lines = content.strip().splitlines()
+    line_count = len(lines)
+    sample = [_truncate(line, 80) for line in lines[:2]]
+
+    if line_count < 8 or line_count > 12:
+        if SETTINGS.llm_debug_log:
+            logger.info(
+                "summary format invalid reason=line_count line_count=%s sample=%s",
+                line_count,
+                sample,
+            )
+        raise LlmRequestError("summary format invalid")
+
+    if any(not line.startswith("- ") for line in lines):
+        if SETTINGS.llm_debug_log:
+            logger.info(
+                "summary format invalid reason=bullet_prefix line_count=%s sample=%s",
+                line_count,
+                sample,
+            )
+        raise LlmRequestError("summary format invalid")
+
+
+def _validate_summary_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    content = payload.get("content")
+    if not isinstance(content, str):
+        raise LlmRequestError("summary format invalid")
+
+    _validate_summary_content_format(content)
+    return payload
+
+
 def _log_request(status: str, latency_ms: float, was_retry: bool) -> None:
     if SETTINGS.llm_debug_log:
         logger.info(
@@ -264,7 +371,12 @@ def _log_request(status: str, latency_ms: float, was_retry: bool) -> None:
         )
 
 
-def _post_openai_responses(messages: list[dict[str, Any]]) -> dict[str, Any]:
+def _post_openai_responses_with_schema(
+    messages: list[dict[str, Any]],
+    *,
+    schema_name: str,
+    schema: dict[str, Any],
+) -> dict[str, Any]:
     url = SETTINGS.openai_base_url.rstrip("/") + "/responses"
     headers = {
         "Authorization": f"Bearer {SETTINGS.openai_api_key}",
@@ -276,8 +388,8 @@ def _post_openai_responses(messages: list[dict[str, Any]]) -> dict[str, Any]:
         "text": {
             "format": {
                 "type": "json_schema",
-                "name": "AgentResponse",
-                "schema": AGENT_RESPONSE_JSON_SCHEMA,
+                "name": schema_name,
+                "schema": schema,
                 "strict": True,
             }
         },
@@ -360,6 +472,14 @@ def _post_openai_responses(messages: list[dict[str, Any]]) -> dict[str, Any]:
                 request_body=base_body,
                 allow_reasoning_fallback=False,
             )
+
+
+def _post_openai_responses(messages: list[dict[str, Any]]) -> dict[str, Any]:
+    return _post_openai_responses_with_schema(
+        messages,
+        schema_name="AgentResponse",
+        schema=AGENT_RESPONSE_JSON_SCHEMA,
+    )
 
 
 def _extract_output_text(response_json: dict[str, Any]) -> str:
@@ -460,6 +580,36 @@ def _extract_output_object(response_json: dict[str, Any]) -> dict[str, Any] | No
                     if parsed_from_text is not None:
                         return parsed_from_text
     return None
+
+
+def generate_summary_response(payload: dict[str, Any]) -> dict[str, Any]:
+    provider = SETTINGS.llm_provider
+    has_openai_key = bool(SETTINGS.openai_api_key)
+
+    if provider != "openai" or not has_openai_key:
+        raise LlmRequestError("summary llm provider unavailable")
+
+    messages = _build_summary_messages(payload)
+    response_json = _post_openai_responses_with_schema(
+        messages,
+        schema_name="SceneSummary",
+        schema=SUMMARY_RESPONSE_JSON_SCHEMA,
+    )
+
+    parsed_object = _extract_output_object(response_json)
+    if parsed_object is not None:
+        if not isinstance(parsed_object, dict):
+            raise LlmRequestError("llm summary parsed output must be a JSON object")
+        return _validate_summary_payload(parsed_object)
+
+    output_text = _extract_output_text(response_json)
+    parsed = _parse_json_object_from_string(output_text)
+    if parsed is None:
+        raise LlmRequestError("llm response is not valid summary JSON")
+
+    if not isinstance(parsed, dict):
+        raise LlmRequestError("llm summary must be a JSON object")
+    return _validate_summary_payload(parsed)
 
 
 def generate_agent_response(payload: dict[str, Any]) -> dict[str, Any]:

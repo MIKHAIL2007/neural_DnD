@@ -13,6 +13,9 @@ import app.model.SceneParticipantSummary
 import app.model.SceneParticipantsResponse
 import app.model.SessionSceneSummary
 import app.model.SessionScenesResponse
+import app.model.SummaryGenerateRequest
+import app.model.SummaryResponse
+import app.model.SummaryWriteRequest
 import app.model.UpdateInboxStatusRequest
 import app.model.UpdateInboxStatusResponse
 import app.model.Viewer
@@ -26,6 +29,8 @@ import app.store.InboxStore
 import app.store.SceneStore
 import app.store.SceneNotFoundException
 import app.store.SeedService
+import app.store.SummaryGenerationService
+import app.store.SummariesStore
 import app.store.VisibilityRouter
 import app.store.SessionNotFoundException
 import app.tick.CandidateDto
@@ -182,6 +187,168 @@ fun main() {
                 )
 
                 call.respond(EventsResponse(events))
+            }
+            get("/scenes/{sceneId}/summaries") {
+                val sceneId = call.parameters["sceneId"]
+                    ?: return@get call.respondText("sceneId missing", status = HttpStatusCode.BadRequest)
+
+                if (!SceneStore.sceneExists(sceneId)) {
+                    return@get call.respondText("scene not found", status = HttpStatusCode.NotFound)
+                }
+
+                val viewer = call.request.queryParameters["viewer"]?.trim().orEmpty()
+                if (viewer.isEmpty()) {
+                    return@get call.respondText("viewer is required", status = HttpStatusCode.BadRequest)
+                }
+
+                val kindParam = call.request.queryParameters["kind"]?.trim().orEmpty()
+                val kind = if (kindParam.isEmpty()) SummariesStore.DEFAULT_KIND else kindParam
+
+                val summary = SummariesStore.getLatest(
+                    sceneId = sceneId,
+                    viewerKey = viewer,
+                    kind = kind,
+                ) ?: return@get call.respondText("summary not found", status = HttpStatusCode.NotFound)
+
+                call.respond(
+                    SummaryResponse(
+                        sceneId = summary.sceneId,
+                        viewer = summary.viewerKey,
+                        kind = summary.kind,
+                        content = summary.content,
+                        fromEventId = summary.fromEventId,
+                        toEventId = summary.toEventId,
+                        updatedAt = summary.updatedAt,
+                    ),
+                )
+            }
+            post("/scenes/{sceneId}/summaries") {
+                val sceneId = call.parameters["sceneId"]
+                    ?: return@post call.respondText("sceneId missing", status = HttpStatusCode.BadRequest)
+
+                if (!SceneStore.sceneExists(sceneId)) {
+                    return@post call.respondText("scene not found", status = HttpStatusCode.NotFound)
+                }
+
+                val req = call.receive<SummaryWriteRequest>()
+                val viewer = req.viewer.trim()
+                if (viewer.isEmpty()) {
+                    return@post call.respondText("viewer is required", status = HttpStatusCode.BadRequest)
+                }
+
+                val content = req.content.trim()
+                if (content.isEmpty()) {
+                    return@post call.respondText("content is required", status = HttpStatusCode.BadRequest)
+                }
+
+                val kindParam = req.kind?.trim().orEmpty()
+                val kind = if (kindParam.isEmpty()) SummariesStore.DEFAULT_KIND else kindParam
+
+                val summary = SummariesStore.upsert(
+                    sceneId = sceneId,
+                    viewerKey = viewer,
+                    kind = kind,
+                    content = content,
+                    fromEventId = req.fromEventId,
+                    toEventId = req.toEventId,
+                )
+
+                call.respond(
+                    SummaryResponse(
+                        sceneId = summary.sceneId,
+                        viewer = summary.viewerKey,
+                        kind = summary.kind,
+                        content = summary.content,
+                        fromEventId = summary.fromEventId,
+                        toEventId = summary.toEventId,
+                        updatedAt = summary.updatedAt,
+                    ),
+                )
+            }
+            post("/scenes/{sceneId}/summaries/generate") {
+                val sceneId = call.parameters["sceneId"]
+                    ?: return@post call.respondText("sceneId missing", status = HttpStatusCode.BadRequest)
+
+                if (!SceneStore.sceneExists(sceneId)) {
+                    return@post call.respondText("scene not found", status = HttpStatusCode.NotFound)
+                }
+
+                val req = call.receive<SummaryGenerateRequest>()
+                val viewerParam = req.viewer.trim()
+                if (viewerParam.isEmpty()) {
+                    return@post call.respondText("viewer is required", status = HttpStatusCode.BadRequest)
+                }
+
+                val viewer = when {
+                    viewerParam == "dm" -> Viewer.DM
+                    viewerParam.startsWith("character:") -> {
+                        val targetCharacterId = viewerParam.removePrefix("character:").trim()
+                        if (targetCharacterId.isEmpty()) {
+                            return@post call.respondText("invalid viewer", status = HttpStatusCode.BadRequest)
+                        }
+                        try {
+                            CharacterStore.requireCharacterInScene(
+                                characterId = targetCharacterId,
+                                sceneId = sceneId,
+                            )
+                        } catch (e: CharacterNotFoundException) {
+                            return@post call.respondText(e.message ?: "character not found", status = HttpStatusCode.NotFound)
+                        } catch (e: CharacterSceneMismatchException) {
+                            return@post call.respondText(
+                                e.message ?: "character does not belong to scene",
+                                status = HttpStatusCode.Conflict,
+                            )
+                        }
+                        Viewer.Character(targetCharacterId)
+                    }
+
+                    else -> return@post call.respondText("invalid viewer", status = HttpStatusCode.BadRequest)
+                }
+
+                val kindParam = req.kind?.trim().orEmpty()
+                val kind = if (kindParam.isEmpty()) SummariesStore.DEFAULT_KIND else kindParam
+                val maxEvents = req.maxEvents ?: SummaryGenerationService.DEFAULT_MAX_EVENTS
+                if (maxEvents <= 0) {
+                    return@post call.respondText("maxEvents must be positive", status = HttpStatusCode.BadRequest)
+                }
+
+                val summaryRequest = try {
+                    SummaryGenerationService.buildRequest(
+                        sceneId = sceneId,
+                        viewer = viewer,
+                        kind = kind,
+                        maxEvents = maxEvents,
+                    )
+                } catch (e: IllegalArgumentException) {
+                    return@post call.respondText(e.message ?: "invalid request", status = HttpStatusCode.BadRequest)
+                }
+
+                val generated = try {
+                    AgentClient.summarize(summaryRequest)
+                } catch (_: Exception) {
+                    return@post call.respondText("summary generation unavailable", status = HttpStatusCode.BadGateway)
+                }
+
+                val saved = SummariesStore.upsert(
+                    sceneId = sceneId,
+                    viewerKey = summaryRequest.viewer,
+                    kind = kind,
+                    content = generated.content,
+                    fromEventId = generated.fromEventId,
+                    toEventId = generated.toEventId,
+                )
+
+                call.respond(
+                    SummaryResponse(
+                        sceneId = saved.sceneId,
+                        viewer = saved.viewerKey,
+                        kind = saved.kind,
+                        content = saved.content,
+                        fromEventId = saved.fromEventId,
+                        toEventId = saved.toEventId,
+                        updatedAt = saved.updatedAt,
+                    ),
+                )
             }
             post("/seed/mvp0") {
                 val seeded = SeedService.seedMvp0()

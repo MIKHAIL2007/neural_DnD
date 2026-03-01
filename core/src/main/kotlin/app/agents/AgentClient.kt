@@ -1,5 +1,7 @@
 package app.agents
 
+import app.model.AgentSummaryRequest
+import app.model.AgentSummaryResponse
 import app.model.AgentResponse
 import app.model.ContextPacket
 import io.ktor.client.HttpClient
@@ -34,6 +36,13 @@ object AgentClient {
         return httpClient.post("$baseUrl/agent/respond") {
             contentType(ContentType.Application.Json)
             setBody(context)
+        }.body()
+    }
+
+    suspend fun summarize(request: AgentSummaryRequest): AgentSummaryResponse {
+        return httpClient.post("$baseUrl/agent/summarize") {
+            contentType(ContentType.Application.Json)
+            setBody(request)
         }.body()
     }
 }

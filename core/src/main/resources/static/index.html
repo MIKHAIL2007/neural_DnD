@@ -37,7 +37,7 @@
       min-width: 0;
       height: calc(100vh - 56px); /* минус заголовок */
       display: grid;
-      grid-template-rows: auto auto 1fr 220px; /* controls, dm input, main, logs */
+      grid-template-rows: auto auto auto auto 1fr; /* controls, dm input, split-party, summaries, main */
       gap: 12px;
     }
 
@@ -63,6 +63,12 @@
       display: flex;
       gap: 8px;
       flex-wrap: wrap;
+    }
+
+    #topControlsPanel .buttons {
+      grid-column: 1 / -1;
+      align-items: center;
+      justify-content: flex-start;
     }
 
     .field {
@@ -105,6 +111,9 @@
     }
     #dmText {
       min-height: 64px;
+    }
+    #summaryContent {
+      min-height: 88px;
     }
     .dm-text-field {
       grid-column: 1 / -1;
@@ -196,6 +205,62 @@
       word-break: break-word;
     }
 
+    #scenesOverviewList {
+      display: grid;
+      gap: 10px;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    }
+
+    .scene-tile {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      background: #fff;
+      cursor: pointer;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+    }
+
+    .scene-tile:hover {
+      border-color: #9ca3af;
+    }
+
+    .scene-tile.active {
+      border-color: var(--accent);
+      background: #f0fdfa;
+      box-shadow: 0 0 0 1px rgba(15, 118, 110, 0.14);
+    }
+
+    .scene-tile-name {
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .scene-tile-id,
+    .scene-tile-last {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .scene-tile-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .scene-tile-last {
+      margin-top: 8px;
+    }
+
+    .scene-tile-last-text {
+      margin-top: 4px;
+      color: var(--text);
+      font-size: 12px;
+    }
+
     pre#logs {
       margin: 0;
       height: 100%;
@@ -210,6 +275,14 @@
       word-break: break-word;
     }
 
+    #logsPanel {
+      display: none;
+    }
+
+    #scenesOverviewPanel {
+      display: none;
+    }
+
     .empty {
       color: var(--muted);
       font-size: 13px;
@@ -219,13 +292,73 @@
     @media (max-width: 1050px) {
   .split { grid-template-columns: 1fr; }
 }
+
+    body.mode-logs {
+      overflow-y: hidden;
+    }
+
+    body.mode-logs .layout {
+      grid-template-rows: auto 1fr;
+    }
+
+    body.mode-logs #topControlsPanel .field,
+    body.mode-logs #dmInputPanel,
+    body.mode-logs #splitPartyPanel,
+    body.mode-logs #summariesPanel,
+    body.mode-logs #scenesOverviewPanel,
+    body.mode-logs .split {
+      display: none;
+    }
+
+    body.mode-logs #topControlsPanel .controls {
+      grid-template-columns: 1fr;
+      align-items: center;
+    }
+
+    body.mode-logs #logsPanel {
+      display: flex;
+      min-height: 0;
+    }
+
+    body.mode-logs pre#logs {
+      min-height: 70vh;
+      height: calc(100vh - 170px);
+    }
+
+    body.mode-overview {
+      overflow-y: hidden;
+    }
+
+    body.mode-overview .layout {
+      grid-template-rows: auto 1fr;
+    }
+
+    body.mode-overview #dmInputPanel,
+    body.mode-overview #splitPartyPanel,
+    body.mode-overview #summariesPanel,
+    body.mode-overview .split,
+    body.mode-overview #logsPanel {
+      display: none;
+    }
+
+    body.mode-overview #scenesOverviewPanel {
+      display: flex;
+      min-height: 0;
+    }
+
+    body.mode-overview #scenesOverviewList {
+      min-height: 70vh;
+      overflow: auto;
+      align-content: start;
+      padding-right: 2px;
+    }
   </style>
 </head>
 <body>
   <h1>DM Console (dev)</h1>
 
   <div class="layout">
-    <section class="panel">
+    <section class="panel" id="topControlsPanel">
       <div class="controls">
         <div class="field">
           <label for="sessionId">sessionId</label>
@@ -253,6 +386,8 @@
           <button id="seedBtn" class="primary">Seed MVP0</button>
           <button id="tickBtn">Tick</button>
           <button id="refreshBtn">Refresh</button>
+          <button id="overviewModeBtn">Overview</button>
+          <button id="viewModeBtn">Logs</button>
         </div>
       </div>
     </section>
@@ -295,6 +430,83 @@
       </div>
     </section>
 
+    <section class="panel" id="splitPartyPanel">
+      <h3>Split party (dev)</h3>
+      <div class="controls dm-grid">
+        <div class="field">
+          <label for="newSceneName">new scene name</label>
+          <input id="newSceneName" type="text" placeholder="Scene B">
+        </div>
+        <div class="buttons">
+          <button id="createSceneBtn">Create Scene</button>
+        </div>
+        <div class="field">
+          <label for="moveCharacterId">move character</label>
+          <select id="moveCharacterId">
+            <option value="">(no participants to move)</option>
+          </select>
+          <div id="moveParticipantsHint" class="empty">no participants to move</div>
+        </div>
+        <div class="field">
+          <label for="moveToSceneId">move to scene</label>
+          <select id="moveToSceneId">
+            <option value="">(no target scenes)</option>
+          </select>
+        </div>
+        <div class="buttons">
+          <button id="moveBtn">Move</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="summariesPanel">
+      <h3>Summaries (dev)</h3>
+      <div class="controls dm-grid">
+        <div class="field">
+          <label for="summaryViewerSelect">viewer</label>
+          <select id="summaryViewerSelect">
+            <option value="dm">dm</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="summaryKindInput">kind</label>
+          <input id="summaryKindInput" type="text" value="mid_scene_v1" placeholder="mid_scene_v1">
+        </div>
+        <div class="field">
+          <label for="summaryFromEventId">fromEventId</label>
+          <input id="summaryFromEventId" type="number" min="1" placeholder="optional">
+        </div>
+        <div class="field">
+          <label for="summaryToEventId">toEventId</label>
+          <input id="summaryToEventId" type="number" min="1" placeholder="optional">
+        </div>
+        <div class="field">
+          <label for="summaryUpdatedAt">updatedAt</label>
+          <input id="summaryUpdatedAt" type="text" value="" readonly>
+        </div>
+        <div class="field dm-text-field">
+          <label for="summaryContent">content</label>
+          <textarea id="summaryContent" rows="4" placeholder="mid-term summary text"></textarea>
+        </div>
+        <div class="buttons">
+          <button id="summaryLoadBtn">Load</button>
+          <button id="summarySaveBtn" class="primary">Save</button>
+          <button id="summaryGenerateBtn">Generate (LLM)</button>
+          <button id="summaryClearBtn">Clear</button>
+          <button id="summaryPreviewCtxBtn">Preview Context</button>
+        </div>
+        <div class="field dm-text-field">
+          <label for="summaryCtxPreview">context midSummary preview</label>
+          <div id="summaryCtxPreview" class="mono">(no preview)</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="scenesOverviewPanel">
+      <h3>Scenes overview</h3>
+      <div id="scenesOverviewList"></div>
+    </section>
+
     <section class="split">
       <div class="panel">
         <h3>Inbox (pending)</h3>
@@ -316,7 +528,7 @@
       </div>
     </section>
 
-    <section class="panel">
+    <section class="panel" id="logsPanel">
       <h3>Logs</h3>
       <pre id="logs"></pre>
     </section>
@@ -334,6 +546,25 @@
     const dmCharacterSelect = document.getElementById("dmCharacterSelect");
     const dmCharacterIdInput = document.getElementById("dmCharacterId");
     const dmTextInput = document.getElementById("dmText");
+    const newSceneNameInput = document.getElementById("newSceneName");
+    const createSceneBtn = document.getElementById("createSceneBtn");
+    const moveCharacterSelect = document.getElementById("moveCharacterId");
+    const moveParticipantsHint = document.getElementById("moveParticipantsHint");
+    const moveToSceneSelect = document.getElementById("moveToSceneId");
+    const moveBtn = document.getElementById("moveBtn");
+    const summaryViewerSelect = document.getElementById("summaryViewerSelect");
+    const summaryKindInput = document.getElementById("summaryKindInput");
+    const summaryFromEventIdInput = document.getElementById("summaryFromEventId");
+    const summaryToEventIdInput = document.getElementById("summaryToEventId");
+    const summaryContentInput = document.getElementById("summaryContent");
+    const summaryUpdatedAtInput = document.getElementById("summaryUpdatedAt");
+    const summaryLoadBtn = document.getElementById("summaryLoadBtn");
+    const summarySaveBtn = document.getElementById("summarySaveBtn");
+    const summaryGenerateBtn = document.getElementById("summaryGenerateBtn");
+    const summaryClearBtn = document.getElementById("summaryClearBtn");
+    const summaryPreviewCtxBtn = document.getElementById("summaryPreviewCtxBtn");
+    const summaryCtxPreview = document.getElementById("summaryCtxPreview");
+    const scenesOverviewList = document.getElementById("scenesOverviewList");
     const inboxList = document.getElementById("inboxList");
     const participantsList = document.getElementById("participantsList");
     const eventsViewerSelect = document.getElementById("eventsViewer");
@@ -342,8 +573,14 @@
     const seedBtn = document.getElementById("seedBtn");
     const tickBtn = document.getElementById("tickBtn");
     const refreshBtn = document.getElementById("refreshBtn");
+    const overviewModeBtn = document.getElementById("overviewModeBtn");
+    const viewModeBtn = document.getElementById("viewModeBtn");
     const dmPostBtn = document.getElementById("dmPostBtn");
     let activeSceneId = "";
+    let currentScenes = [];
+    let currentParticipants = [];
+    let currentSceneStats = {};
+    let currentViewMode = "console";
 
     function escapeHtml(value) {
       return String(value ?? "")
@@ -422,6 +659,72 @@
       }
     }
 
+    function getViewModeFromHash(hashValue) {
+      const normalized = String(hashValue || "").trim();
+      if (normalized === "#logs") {
+        return "logs";
+      }
+      if (normalized === "#overview") {
+        return "overview";
+      }
+      return "console";
+    }
+
+    function renderScenesOverviewMessage(message) {
+      if (!scenesOverviewList) {
+        return;
+      }
+      scenesOverviewList.innerHTML = `<div class="empty">${escapeHtml(message)}</div>`;
+    }
+
+    function syncViewModeButtons(mode) {
+      if (overviewModeBtn) {
+        overviewModeBtn.textContent = mode === "overview" ? "Console" : "Overview";
+      }
+      if (viewModeBtn) {
+        viewModeBtn.textContent = mode === "logs" ? "Console" : "Logs";
+      }
+    }
+
+    async function applyViewModeFromHash(options = {}) {
+      const { initialLoad = false } = options;
+      const nextMode = getViewModeFromHash(window.location.hash);
+      const previousMode = currentViewMode;
+      currentViewMode = nextMode;
+
+      document.body.classList.toggle("mode-logs", nextMode === "logs");
+      document.body.classList.toggle("mode-overview", nextMode === "overview");
+      syncViewModeButtons(nextMode);
+
+      if (nextMode === "overview") {
+        if (!getSessionId()) {
+          currentScenes = [];
+          currentSceneStats = {};
+          renderSceneOptions([]);
+          renderMoveTargetSceneOptions();
+          renderScenesOverviewMessage("No sessionId.");
+          return;
+        }
+
+        await loadScenes();
+        await loadSceneOverviewStats();
+        renderScenesOverview();
+        return;
+      }
+
+      if (initialLoad || previousMode === "overview") {
+        await refreshAll();
+      }
+    }
+
+    function toggleLogsMode() {
+      window.location.hash = currentViewMode === "logs" ? "#console" : "#logs";
+    }
+
+    function toggleOverviewMode() {
+      window.location.hash = currentViewMode === "overview" ? "#console" : "#overview";
+    }
+
     function getSceneId() {
       return sceneInput.value.trim();
     }
@@ -445,6 +748,63 @@
       return Number.isFinite(n) && n > 0 ? n : 50;
     }
 
+    function truncateText(value, maxLength) {
+      const text = String(value ?? "").trim();
+      if (!text) {
+        return "";
+      }
+      if (text.length <= maxLength) {
+        return text;
+      }
+      return `${text.slice(0, Math.max(0, maxLength - 1))}\u2026`;
+    }
+
+    function parseOptionalPositiveLong(value, fieldName) {
+      const raw = String(value ?? "").trim();
+      if (!raw) {
+        return { ok: true, value: null };
+      }
+
+      const parsed = Number.parseInt(raw, 10);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        log(`${fieldName} must be a positive integer`);
+        return { ok: false, value: null };
+      }
+
+      return { ok: true, value: parsed };
+    }
+
+    function getSummaryKind() {
+      const value = summaryKindInput ? summaryKindInput.value.trim() : "";
+      return value || "mid_scene_v1";
+    }
+
+    function setSummaryUpdatedAt(value) {
+      if (summaryUpdatedAtInput) {
+        summaryUpdatedAtInput.value = value || "";
+      }
+    }
+
+    function setSummaryContextPreview(value) {
+      if (summaryCtxPreview) {
+        summaryCtxPreview.textContent = value || "(no preview)";
+      }
+    }
+
+    function clearSummaryForm() {
+      if (summaryContentInput) {
+        summaryContentInput.value = "";
+      }
+      if (summaryFromEventIdInput) {
+        summaryFromEventIdInput.value = "";
+      }
+      if (summaryToEventIdInput) {
+        summaryToEventIdInput.value = "";
+      }
+      setSummaryUpdatedAt("");
+      setSummaryContextPreview("(no preview)");
+    }
+
     function setActiveScene(sceneId, options = {}) {
       const {
         syncInput = true,
@@ -464,9 +824,16 @@
 
       if (nextSceneId && nextSceneId !== prevSceneId) {
         log(`activeSceneId set to ${nextSceneId}`);
+        clearSummaryForm();
+        renderSummaryViewerOptions();
       } else if (!nextSceneId && prevSceneId) {
         log("activeSceneId cleared");
+        clearSummaryForm();
+        renderSummaryViewerOptions();
       }
+
+      renderMoveTargetSceneOptions();
+      renderScenesOverview();
     }
 
     function formatSceneLabel(scene) {
@@ -501,6 +868,154 @@
       }
 
       activeSceneSelect.disabled = false;
+    }
+
+    function formatParticipantLabel(participant) {
+      const role = String(participant?.role ?? "-").trim();
+      const name = String(participant?.name ?? "(unnamed)").trim() || "(unnamed)";
+      const characterId = String(participant?.characterId ?? "").trim();
+      if (!characterId) {
+        return `${role} | ${name}`;
+      }
+      return `${role} | ${name} (${characterId.slice(0, 8)})`;
+    }
+
+    function renderMoveCharacterOptions() {
+      if (!moveCharacterSelect) {
+        return;
+      }
+
+      const current = moveCharacterSelect.value || "";
+      moveCharacterSelect.innerHTML = "";
+
+      if (!Array.isArray(currentParticipants) || currentParticipants.length === 0) {
+        const option = document.createElement("option");
+        option.value = "";
+        option.textContent = "(no participants to move)";
+        moveCharacterSelect.appendChild(option);
+        moveCharacterSelect.disabled = true;
+        if (moveParticipantsHint) {
+          moveParticipantsHint.textContent = "no participants to move";
+          moveParticipantsHint.classList.remove("hidden");
+        }
+        return;
+      }
+
+      for (const participant of currentParticipants) {
+        const option = document.createElement("option");
+        option.value = participant.characterId || "";
+        option.textContent = formatParticipantLabel(participant);
+        moveCharacterSelect.appendChild(option);
+      }
+
+      moveCharacterSelect.disabled = false;
+      const hasCurrent = current && currentParticipants.some((participant) => participant.characterId === current);
+      moveCharacterSelect.value = hasCurrent ? current : (currentParticipants[0]?.characterId || "");
+
+      if (moveParticipantsHint) {
+        moveParticipantsHint.classList.add("hidden");
+      }
+    }
+
+    function renderMoveTargetSceneOptions() {
+      if (!moveToSceneSelect) {
+        return;
+      }
+
+      const current = moveToSceneSelect.value || "";
+      const targetScenes = Array.isArray(currentScenes)
+        ? currentScenes.filter((scene) => scene?.sceneId && scene.sceneId !== activeSceneId)
+        : [];
+
+      moveToSceneSelect.innerHTML = "";
+
+      if (targetScenes.length === 0) {
+        const option = document.createElement("option");
+        option.value = "";
+        option.textContent = "(no target scenes)";
+        moveToSceneSelect.appendChild(option);
+        moveToSceneSelect.disabled = true;
+        return;
+      }
+
+      for (const scene of targetScenes) {
+        const option = document.createElement("option");
+        option.value = scene.sceneId || "";
+        option.textContent = formatSceneLabel(scene);
+        moveToSceneSelect.appendChild(option);
+      }
+
+      moveToSceneSelect.disabled = false;
+      const hasCurrent = current && targetScenes.some((scene) => scene.sceneId === current);
+      moveToSceneSelect.value = hasCurrent ? current : (targetScenes[0]?.sceneId || "");
+    }
+
+    function renderSummaryViewerOptions() {
+      if (!summaryViewerSelect) {
+        return;
+      }
+
+      const current = summaryViewerSelect.value || "dm";
+      const pcParticipants = Array.isArray(currentParticipants)
+        ? currentParticipants.filter((participant) => participant?.role === "PC" && participant?.characterId)
+        : [];
+
+      const viewerOptions = [
+        { value: "dm", label: "dm" },
+        ...pcParticipants.map((participant) => ({
+          value: `character:${participant.characterId}`,
+          label: `character:${participant.characterId} (${participant.name || participant.characterId})`,
+        })),
+      ];
+
+      summaryViewerSelect.innerHTML = "";
+      for (const optionData of viewerOptions) {
+        const option = document.createElement("option");
+        option.value = optionData.value;
+        option.textContent = optionData.label;
+        summaryViewerSelect.appendChild(option);
+      }
+
+      const hasCurrent = viewerOptions.some((option) => option.value === current);
+      summaryViewerSelect.value = hasCurrent ? current : "dm";
+    }
+
+    function renderScenesOverview() {
+      if (!scenesOverviewList) {
+        return;
+      }
+
+      if (!Array.isArray(currentScenes) || currentScenes.length === 0) {
+        scenesOverviewList.innerHTML = '<div class="empty">No scenes loaded.</div>';
+        return;
+      }
+
+      scenesOverviewList.innerHTML = currentScenes.map((scene) => {
+        const sceneId = String(scene?.sceneId ?? "").trim();
+        const stats = currentSceneStats[sceneId] || {};
+        const participantsCount = stats.participantsCount ?? "?";
+        const pendingCount = stats.pendingCount ?? "?";
+        const lastEventType = stats.lastEventType || "-";
+        const lastEventText = stats.lastEventText || "";
+        const lastEventTextHtml = lastEventText
+          ? `<div class="scene-tile-last-text">${escapeHtml(lastEventText)}</div>`
+          : "";
+
+        return `
+          <div class="scene-tile ${sceneId === activeSceneId ? "active" : ""}" data-scene-id="${escapeHtml(sceneId)}">
+            <div class="scene-tile-name">${escapeHtml(formatSceneLabel(scene))}</div>
+            <div class="scene-tile-id mono">${escapeHtml(sceneId || "-")}</div>
+            <div class="scene-tile-stats">
+              <span>participants=${escapeHtml(participantsCount)}</span>
+              <span>pending=${escapeHtml(pendingCount)}</span>
+            </div>
+            <div class="scene-tile-last">
+              <div>last event=${escapeHtml(lastEventType)}</div>
+              ${lastEventTextHtml}
+            </div>
+          </div>
+        `;
+      }).join("");
     }
 
     function updateVisibilityModeUI() {
@@ -564,7 +1079,11 @@
     async function loadScenes() {
       const sessionId = getSessionId();
       if (!sessionId) {
+        currentScenes = [];
+        currentSceneStats = {};
         renderSceneOptions([]);
+        renderMoveTargetSceneOptions();
+        renderScenesOverview();
         return;
       }
 
@@ -573,10 +1092,11 @@
           method: "GET",
         });
         const scenes = Array.isArray(data?.scenes) ? data.scenes : [];
+        currentScenes = scenes;
         renderSceneOptions(scenes);
         log(`loaded ${scenes.length} scenes`);
 
-        const preferredSceneId = getSceneId() || activeSceneId;
+        const preferredSceneId = activeSceneId || getSceneId();
         const hasPreferredScene = preferredSceneId && scenes.some((scene) => scene.sceneId === preferredSceneId);
         const nextSceneId = hasPreferredScene
           ? preferredSceneId
@@ -584,16 +1104,73 @@
 
         if (nextSceneId) {
           setActiveScene(nextSceneId, { syncInput: true, syncSelect: true });
+        } else {
+          renderMoveTargetSceneOptions();
         }
       } catch (e) {
+        currentScenes = [];
+        currentSceneStats = {};
         renderSceneOptions([]);
+        renderMoveTargetSceneOptions();
+        renderScenesOverview();
         log("load scenes failed", e.message);
       }
+    }
+
+    async function loadSceneOverviewStats() {
+      const scenes = Array.isArray(currentScenes) ? currentScenes.slice(0, 8) : [];
+      currentSceneStats = {};
+
+      if (scenes.length === 0) {
+        return;
+      }
+
+      const entries = await Promise.all(scenes.map(async (scene) => {
+        const sceneId = String(scene?.sceneId ?? "").trim();
+        if (!sceneId) {
+          return null;
+        }
+
+        const stats = {
+          participantsCount: "?",
+          pendingCount: "?",
+          lastEventType: "-",
+          lastEventText: "",
+        };
+
+        const [participantsData, inboxItems, eventsData] = await Promise.all([
+          requestJson(`/scenes/${encodeURIComponent(sceneId)}/participants`, { method: "GET" }).catch(() => null),
+          requestJson(`/scenes/${encodeURIComponent(sceneId)}/inbox?status=pending&limit=200`, { method: "GET" }).catch(() => null),
+          requestJson(`/scenes/${encodeURIComponent(sceneId)}/events?viewer=dm&maxEvents=1`, { method: "GET" }).catch(() => null),
+        ]);
+
+        if (participantsData && Array.isArray(participantsData.participants)) {
+          stats.participantsCount = participantsData.participants.length;
+        }
+
+        if (Array.isArray(inboxItems)) {
+          stats.pendingCount = inboxItems.length;
+        }
+
+        const events = Array.isArray(eventsData?.events) ? eventsData.events : [];
+        const lastEvent = events.length > 0 ? events[events.length - 1] : null;
+        if (lastEvent) {
+          stats.lastEventType = String(lastEvent.type || "-");
+          stats.lastEventText = truncateText(extractTextMaybe(lastEvent.payloadJson), 80);
+        }
+
+        return [sceneId, stats];
+      }));
+
+      currentSceneStats = Object.fromEntries(entries.filter(Boolean));
     }
 
     async function loadParticipants() {
       const sceneId = getSelectedSceneId();
       if (!sceneId) {
+        currentParticipants = [];
+        renderMoveCharacterOptions();
+        renderSummaryViewerOptions();
         participantsList.innerHTML = '<div class="empty">Set sceneId first.</div>';
         return;
       }
@@ -603,6 +1180,9 @@
           method: "GET",
         });
         const participants = Array.isArray(data?.participants) ? data.participants : [];
+        currentParticipants = participants;
+        renderMoveCharacterOptions();
+        renderSummaryViewerOptions();
         log(`loaded ${participants.length} participants for scene ${sceneId}`);
 
         if (participants.length === 0) {
@@ -620,6 +1200,9 @@
           </div>
         `).join("");
       } catch (e) {
+        currentParticipants = [];
+        renderMoveCharacterOptions();
+        renderSummaryViewerOptions();
         participantsList.innerHTML = '<div class="empty">Failed to load participants.</div>';
         log("load participants failed", e.message);
       }
@@ -667,10 +1250,14 @@
     }
 
     async function postDmEvent() {
-      const sceneId = getSceneId();
+      const sceneId = getSelectedSceneId();
       const sessionId = getSessionId();
-      if (!sceneId || !sessionId) {
-        log("dm post skipped: sceneId and sessionId are required");
+      if (!sceneId) {
+        log("dm post skipped: active scene is required");
+        return;
+      }
+      if (!sessionId) {
+        log("dm post skipped: sessionId is required");
         return;
       }
 
@@ -704,16 +1291,284 @@
       };
 
       try {
+        log(`posting dm event type=${type} scene=${sceneId} visibility=${visibility}`);
         const data = await requestJson(`/scenes/${encodeURIComponent(sceneId)}/events`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
-        log("dm post ok", data);
+        log("dm post ok", data?.eventId ? { eventId: data.eventId } : data);
         dmTextInput.value = "";
-        await refreshAll();
+        await loadEvents();
       } catch (e) {
         log("dm post failed", e.message);
+      }
+    }
+
+    async function createScene() {
+      const sessionId = getSessionId();
+      if (!sessionId) {
+        log("create scene skipped: sessionId is required");
+        return;
+      }
+
+      const name = newSceneNameInput ? newSceneNameInput.value.trim() : "";
+      if (!name) {
+        log("create scene skipped: name is required");
+        return;
+      }
+
+      try {
+        const data = await requestJson(`/sessions/${encodeURIComponent(sessionId)}/scenes`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name }),
+        });
+        log("create scene ok", data?.sceneId ? { sceneId: data.sceneId } : data);
+        if (newSceneNameInput) {
+          newSceneNameInput.value = "";
+        }
+        await loadScenes();
+        await loadSceneOverviewStats();
+        renderScenesOverview();
+      } catch (e) {
+        log("create scene failed", e.message);
+      }
+    }
+
+    async function moveCharacter() {
+      const characterId = moveCharacterSelect ? moveCharacterSelect.value.trim() : "";
+      const toSceneId = moveToSceneSelect ? moveToSceneSelect.value.trim() : "";
+      const fromSceneId = activeSceneId || getSelectedSceneId();
+
+      if (!characterId) {
+        log("move skipped: characterId is required");
+        return;
+      }
+      if (!toSceneId) {
+        log("move skipped: toSceneId is required");
+        return;
+      }
+
+      try {
+        const data = await requestJson(`/characters/${encodeURIComponent(characterId)}/move`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ toSceneId }),
+        });
+        log("move ok", {
+          characterId,
+          fromSceneId: data?.fromSceneId || fromSceneId || "",
+          toSceneId: data?.toSceneId || toSceneId,
+        });
+        await loadScenes();
+        await loadSceneOverviewStats();
+        renderScenesOverview();
+        await loadParticipants();
+        await loadInbox();
+        await loadEvents();
+      } catch (e) {
+        const message = String(e?.message || "");
+        if (message.startsWith("409 ")) {
+          log("move failed: cross-session move is not allowed", message);
+        } else {
+          log("move failed", message);
+        }
+      }
+    }
+
+    async function loadSummary() {
+      const sceneId = getSelectedSceneId();
+      if (!sceneId) {
+        log("summary load skipped: active scene is required");
+        return;
+      }
+
+      const viewer = summaryViewerSelect ? summaryViewerSelect.value.trim() : "";
+      if (!viewer) {
+        log("summary load skipped: viewer is required");
+        return;
+      }
+
+      const kind = getSummaryKind();
+      const url = `/scenes/${encodeURIComponent(sceneId)}/summaries?viewer=${encodeURIComponent(viewer)}&kind=${encodeURIComponent(kind)}`;
+
+      try {
+        const data = await requestJson(url, { method: "GET" });
+        if (summaryContentInput) {
+          summaryContentInput.value = data?.content || "";
+        }
+        if (summaryFromEventIdInput) {
+          summaryFromEventIdInput.value = data?.fromEventId ?? "";
+        }
+        if (summaryToEventIdInput) {
+          summaryToEventIdInput.value = data?.toEventId ?? "";
+        }
+        setSummaryUpdatedAt(data?.updatedAt || "");
+        setSummaryContextPreview("(no preview)");
+        log("summary load ok", { sceneId, viewer, kind });
+      } catch (e) {
+        const message = String(e?.message || "");
+        if (message.startsWith("404 ")) {
+          clearSummaryForm();
+          log("summary not found", { sceneId, viewer, kind });
+          return;
+        }
+
+        log("summary load failed", message);
+      }
+    }
+
+    async function saveSummary() {
+      const sceneId = getSelectedSceneId();
+      if (!sceneId) {
+        log("summary save skipped: active scene is required");
+        return;
+      }
+
+      const viewer = summaryViewerSelect ? summaryViewerSelect.value.trim() : "";
+      if (!viewer) {
+        log("summary save skipped: viewer is required");
+        return;
+      }
+
+      const content = summaryContentInput ? summaryContentInput.value.trim() : "";
+      if (!content) {
+        log("summary save skipped: content is required");
+        return;
+      }
+
+      const fromEventId = parseOptionalPositiveLong(
+        summaryFromEventIdInput ? summaryFromEventIdInput.value : "",
+        "fromEventId",
+      )
+      if (!fromEventId.ok) {
+        return;
+      }
+
+      const toEventId = parseOptionalPositiveLong(
+        summaryToEventIdInput ? summaryToEventIdInput.value : "",
+        "toEventId",
+      )
+      if (!toEventId.ok) {
+        return;
+      }
+
+      const kind = getSummaryKind();
+
+      try {
+        const data = await requestJson(`/scenes/${encodeURIComponent(sceneId)}/summaries`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            viewer,
+            kind,
+            content,
+            fromEventId: fromEventId.value,
+            toEventId: toEventId.value,
+          }),
+        });
+
+        if (summaryFromEventIdInput) {
+          summaryFromEventIdInput.value = data?.fromEventId ?? "";
+        }
+        if (summaryToEventIdInput) {
+          summaryToEventIdInput.value = data?.toEventId ?? "";
+        }
+        setSummaryUpdatedAt(data?.updatedAt || "");
+        log("summary save ok", { sceneId, viewer, kind });
+      } catch (e) {
+        log("summary save failed", e.message);
+      }
+    }
+
+    async function generateSummaryWithLlm() {
+      const sceneId = getSelectedSceneId();
+      if (!sceneId) {
+        log("summary generate skipped: active scene is required");
+        return;
+      }
+
+      const viewer = summaryViewerSelect ? summaryViewerSelect.value.trim() : "";
+      if (!viewer) {
+        log("summary generate skipped: viewer is required");
+        return;
+      }
+
+      const kind = getSummaryKind();
+      const maxEvents = getMaxEvents();
+
+      try {
+        const data = await requestJson(`/scenes/${encodeURIComponent(sceneId)}/summaries/generate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            viewer,
+            kind,
+            maxEvents,
+          }),
+        });
+
+        if (summaryContentInput) {
+          summaryContentInput.value = data?.content || "";
+        }
+        if (summaryFromEventIdInput) {
+          summaryFromEventIdInput.value = data?.fromEventId ?? "";
+        }
+        if (summaryToEventIdInput) {
+          summaryToEventIdInput.value = data?.toEventId ?? "";
+        }
+        setSummaryUpdatedAt(data?.updatedAt || "");
+        setSummaryContextPreview("(no preview)");
+        log("summary generate ok", { sceneId, viewer, kind });
+      } catch (e) {
+        log("summary generate failed", e.message);
+      }
+    }
+
+    async function previewSummaryInContext() {
+      const sceneId = getSelectedSceneId();
+      if (!sceneId) {
+        log("summary preview skipped: active scene is required");
+        return;
+      }
+
+      const sessionId = getSessionId();
+      if (!sessionId) {
+        log("summary preview skipped: sessionId is required");
+        return;
+      }
+
+      const viewer = summaryViewerSelect ? summaryViewerSelect.value.trim() : "";
+      if (!viewer.startsWith("character:")) {
+        setSummaryContextPreview("(choose character viewer for preview)");
+        log("summary preview skipped: context preview supports character viewers only");
+        return;
+      }
+
+      const characterId = viewer.slice("character:".length).trim();
+      if (!characterId) {
+        log("summary preview skipped: characterId is required");
+        return;
+      }
+
+      try {
+        const data = await requestJson(
+          `/scenes/${encodeURIComponent(sceneId)}/characters/${encodeURIComponent(characterId)}/context/build`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              sessionId,
+              maxEvents: getMaxEvents(),
+            }),
+          },
+        );
+        setSummaryContextPreview(data?.midSummary || "(no midSummary)");
+        log("summary context preview ok", { sceneId, viewer });
+      } catch (e) {
+        setSummaryContextPreview("(preview failed)");
+        log("summary context preview failed", e.message);
       }
     }
 
@@ -857,6 +1712,8 @@
 
     async function refreshAll() {
       await loadScenes();
+      await loadSceneOverviewStats();
+      renderScenesOverview();
       await Promise.all([loadParticipants(), loadInbox(), loadEvents()]);
       log("refresh done");
     }
@@ -891,6 +1748,48 @@
         }
       });
     }
+    if (overviewModeBtn) {
+      overviewModeBtn.addEventListener("click", toggleOverviewMode);
+    }
+    if (viewModeBtn) {
+      viewModeBtn.addEventListener("click", toggleLogsMode);
+    }
+    if (createSceneBtn) {
+      createSceneBtn.addEventListener("click", async () => {
+        await withButtonBusy(createSceneBtn, "Creating...", createScene);
+      });
+    }
+    if (moveBtn) {
+      moveBtn.addEventListener("click", async () => {
+        await withButtonBusy(moveBtn, "Moving...", moveCharacter);
+      });
+    }
+    if (summaryLoadBtn) {
+      summaryLoadBtn.addEventListener("click", async () => {
+        await withButtonBusy(summaryLoadBtn, "Loading...", loadSummary);
+      });
+    }
+    if (summarySaveBtn) {
+      summarySaveBtn.addEventListener("click", async () => {
+        await withButtonBusy(summarySaveBtn, "Saving...", saveSummary);
+      });
+    }
+    if (summaryGenerateBtn) {
+      summaryGenerateBtn.addEventListener("click", async () => {
+        await withButtonBusy(summaryGenerateBtn, "Generating...", generateSummaryWithLlm);
+      });
+    }
+    if (summaryClearBtn) {
+      summaryClearBtn.addEventListener("click", () => {
+        clearSummaryForm();
+        log("summary form cleared");
+      });
+    }
+    if (summaryPreviewCtxBtn) {
+      summaryPreviewCtxBtn.addEventListener("click", async () => {
+        await withButtonBusy(summaryPreviewCtxBtn, "Previewing...", previewSummaryInContext);
+      });
+    }
     dmVisibilityMode.addEventListener("change", updateVisibilityModeUI);
     if (activeSceneSelect) {
       activeSceneSelect.addEventListener("change", async () => {
@@ -920,6 +1819,31 @@
       log("eventsViewer not found: events viewer selector disabled");
     }
 
+    window.addEventListener("hashchange", () => {
+      void applyViewModeFromHash();
+    });
+
+    if (scenesOverviewList) {
+      scenesOverviewList.addEventListener("click", async (event) => {
+        const tile = event.target.closest("[data-scene-id]");
+        if (!tile) return;
+
+        const sceneId = String(tile.getAttribute("data-scene-id") || "").trim();
+        if (!sceneId || sceneId === activeSceneId) {
+          return;
+        }
+
+        setActiveScene(sceneId, { syncInput: true, syncSelect: true });
+        if (currentViewMode === "overview") {
+          window.location.hash = "#console";
+          return;
+        }
+        await loadParticipants();
+        await loadInbox();
+        await loadEvents();
+      });
+    }
+
     inboxList.addEventListener("click", async (event) => {
       const btn = event.target.closest("button[data-action]");
       if (!btn) return;
@@ -936,8 +1860,12 @@
 
     populatePcDropdown([]);
     populateEventsViewer([]);
+    renderMoveCharacterOptions();
+    renderSummaryViewerOptions();
+    renderMoveTargetSceneOptions();
+    clearSummaryForm();
     updateVisibilityModeUI();
-    refreshAll();
+    void applyViewModeFromHash({ initialLoad: true });
   </script>
 </body>
 </html>

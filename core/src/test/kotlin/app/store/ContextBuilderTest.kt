@@ -1,8 +1,11 @@
 package app.store
 
 import app.Db
+import app.model.Viewer
 import kotlin.test.Test
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ContextBuilderTest {
@@ -46,5 +49,149 @@ class ContextBuilderTest {
         assertTrue(ctx.visibleEventsTail.any { it.visibility == "scene:$sceneId" })
         assertFalse(ctx.visibleEventsTail.any { it.visibility == "dm_only" })
         assertFalse(ctx.visibleEventsTail.any { it.visibility == "character:$pc1" })
+    }
+
+    @Test
+    fun buildIncludesViewerScopedMidSummaryWhenPresent() {
+        Db.init()
+
+        val seeded = SeedService.seedMvp0()
+        val sessionId = seeded.sessionId
+        val sceneId = seeded.sceneId
+        val pcId = seeded.pcIds.first()
+
+        SummariesStore.upsert(
+            sceneId = sceneId,
+            viewerKey = "dm",
+            content = "DM summary",
+            fromEventId = 1L,
+            toEventId = 2L,
+        )
+        SummariesStore.upsert(
+            sceneId = sceneId,
+            viewerKey = "character:$pcId",
+            content = "PC summary",
+            fromEventId = 1L,
+            toEventId = 2L,
+        )
+
+        val dmContext = ContextBuilder.build(
+            sessionId = sessionId,
+            sceneId = sceneId,
+            characterId = pcId,
+            maxEvents = 200,
+            viewer = Viewer.DM,
+        )
+        val pcContext = ContextBuilder.build(
+            sessionId = sessionId,
+            sceneId = sceneId,
+            characterId = pcId,
+            maxEvents = 200,
+            viewer = Viewer.Character(pcId),
+        )
+
+        assertEquals("DM summary", dmContext.midSummary)
+        assertEquals("PC summary", pcContext.midSummary)
+    }
+
+    @Test
+    fun buildLeavesMidSummaryNullWhenNoSummaryExists() {
+        Db.init()
+
+        val seeded = SeedService.seedMvp0()
+        val context = ContextBuilder.build(
+            sessionId = seeded.sessionId,
+            sceneId = seeded.sceneId,
+            characterId = seeded.pcIds.first(),
+            maxEvents = 200,
+        )
+
+        assertNull(context.midSummary)
+    }
+
+    @Test
+    fun buildUsesLatestVisibleDmFrameTextAsPlainSceneBrief() {
+        Db.init()
+
+        val seeded = SeedService.seedMvp0()
+        val sessionId = seeded.sessionId
+        val sceneId = seeded.sceneId
+        val pcId = seeded.pcIds.first()
+
+        EventStore.appendEvent(
+            ts = "2026-03-02T00:00:01Z",
+            sessionId = sessionId,
+            sceneId = sceneId,
+            type = "DM_FRAME",
+            actorId = null,
+            payloadJson = """{"text":"FRAME_1"}""",
+            visibility = "scene:$sceneId",
+        )
+        EventStore.appendEvent(
+            ts = "2026-03-02T00:00:02Z",
+            sessionId = sessionId,
+            sceneId = sceneId,
+            type = "DM_FRAME",
+            actorId = null,
+            payloadJson = """{"text":"FRAME_2"}""",
+            visibility = "scene:$sceneId",
+        )
+
+        val context = ContextBuilder.build(
+            sessionId = sessionId,
+            sceneId = sceneId,
+            characterId = pcId,
+            maxEvents = 200,
+        )
+
+        assertEquals("FRAME_2", context.sceneBrief)
+    }
+
+    @Test
+    fun buildFallsBackToRawDmFramePayloadWhenTextExtractionFails() {
+        Db.init()
+
+        val seeded = SeedService.seedMvp0()
+        val sessionId = seeded.sessionId
+        val sceneId = seeded.sceneId
+        val pcId = seeded.pcIds.first()
+
+        EventStore.appendEvent(
+            ts = "2026-03-02T00:00:03Z",
+            sessionId = sessionId,
+            sceneId = sceneId,
+            type = "DM_FRAME",
+            actorId = null,
+            payloadJson = """{"note":"NO_TEXT_FIELD"}""",
+            visibility = "scene:$sceneId",
+        )
+
+        val jsonWithoutTextContext = ContextBuilder.build(
+            sessionId = sessionId,
+            sceneId = sceneId,
+            characterId = pcId,
+            maxEvents = 200,
+        )
+
+        assertEquals("""{"note":"NO_TEXT_FIELD"}""", jsonWithoutTextContext.sceneBrief)
+
+        EventStore.appendEvent(
+            ts = "2026-03-02T00:00:04Z",
+            sessionId = sessionId,
+            sceneId = sceneId,
+            type = "DM_FRAME",
+            actorId = null,
+            payloadJson = "RAW_FRAME_TEXT",
+            visibility = "scene:$sceneId",
+        )
+
+        val rawPayloadContext = ContextBuilder.build(
+            sessionId = sessionId,
+            sceneId = sceneId,
+            characterId = pcId,
+            maxEvents = 200,
+        )
+
+        assertEquals("RAW_FRAME_TEXT", rawPayloadContext.sceneBrief)
     }
 }

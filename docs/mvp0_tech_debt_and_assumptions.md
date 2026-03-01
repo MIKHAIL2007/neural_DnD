@@ -178,6 +178,25 @@ This document captures **intentional MVP0 shortcuts** and **things that must be 
 - Later we should centralize status constants (or use an enum) to prevent typos and make transitions explicit.
 - **Dev shortcut (MVP0.4 UI):** DM Console is a minimal static HTML/JS page served by Core (no auth), calling dev endpoints (seed/tick/inbox/publish/events) for manual DM control.
 
+### MVP1.4 (Summaries) — dev UI & contract assumptions (2026-03-01)
+
+- Summaries are currently **dev-authored** via DM Console (manual Load/Save) using dev endpoints:
+  - `GET /scenes/{sceneId}/summaries?viewer=...&kind=...`
+  - `POST /scenes/{sceneId}/summaries`
+- Summary storage is **one blob per (scene_id, viewer_key, kind)** (upsert), not a versioned history.
+  - No diff/history/audit yet; overwrites are expected in MVP1.
+- Viewer identity for summaries is still **trusted input** (no auth, no membership validation at the HTTP boundary beyond `sceneExists`).
+  - Hard “no leakage” is enforced by how summaries are *produced* (MVP1.4.4+) and by future tests, not by the write API yet.
+- In MVP1, `midSummary` is a **best-effort mid-term hint**:
+  - It may be stale relative to latest events.
+  - If missing or LLM/summarizer is unavailable, the system must degrade safely to short-term events only.
+- UI modes (#console/#logs/#overview) are dev QoL; some mode switches may trigger extra refresh calls (acceptable for MVP, optimize later).
+## MVP1.4.3 decision/assumption update (2026-03-01)
+- Added dev-only DM Console UI panel **Summaries (dev)** to manually Load/Save viewer-scoped summaries via core endpoints.
+- when LLM-driven summary generation is implemented, this panel may remain as a hidden dev tool or be removed; production UI will be redesigned and protected by auth/roles.
+- UX shortcut (MVP): on `Load` with `404 summary not found`, the UI **clears** the summary form (may discard unsaved draft text).
+- Preview Context in UI is implemented **for character viewers only** (viewer key `character:<id>`), because context build is character-oriented in MVP1.
+
 ### To revisit later
 - Stronger API contracts (OpenAPI/shared schemas) once endpoints stabilize.
 - Realtime transport: SSE is MVP0-friendly; WebSocket may be needed later.
@@ -196,6 +215,7 @@ This document captures **intentional MVP0 shortcuts** and **things that must be 
 - Avoid tests mutating the same local DB file:
   - use temp DB per test or in-memory mode where possible
 - Add integration tests for end-to-end pipeline “seed → DM events → tick → inbox → publish” (MVP0.4–0.5).
+- (MVP1.4.x / Agent tests) `agent/tests/test_llm_client.py` uses lightweight stubs for `httpx` and `pydantic` via `sys.modules` to run a pure unit-test for the summary bullet-format validator without installing the full agent dependency set. This is a test-harness compromise (not runtime). If/when agent test suite grows, consider switching to a proper isolated test environment (venv + requirements) or refactor validator into a module that can be imported without heavy deps.
 
 ---
 
@@ -281,6 +301,44 @@ We created `docs/mvp1_scope_and_acceptance_v0_1.md` and locked the following MVP
   - if `toSceneId == current sceneId`, return `200` with identical `fromSceneId/toSceneId` and no DB change.
 
 ---
+
+---
+
+## MVP1.3 decision/assumption update (2026-03-01) — DM Console multi-scene (dev-only)
+
+- Dev DM Console (`core/src/main/resources/static/index.html`) is used as the primary operator tool for MVP1.3 multi-scene testing (split-party).
+- UI remains **dev-only** and **unauthenticated**:
+  - viewer selection and scene switching are trusted inputs (still not a stable public surface).
+- Multi-scene UX is implemented purely client-side:
+  - “active scene” is a UI state; Inbox/Participants/Events/DM Post are scoped to that selected scene.
+- Hash-driven “view modes” are a dev UX shortcut:
+  - `#logs` (logs-only) and `#overview` (overview-only) hide most panels to avoid layout collisions.
+  - This is a UI-only concern and must not affect core invariants.
+- Scenes overview statistics are fetched via multiple per-scene GET requests (N+1 / fan-out):
+  - participants: `GET /scenes/{sceneId}/participants`
+  - pending: `GET /scenes/{sceneId}/inbox?status=pending&limit=...`
+  - last event: `GET /scenes/{sceneId}/events?viewer=dm&maxEvents=1`
+  - MVP1.3 shortcut: limit overview stats to first 8 scenes to control load.
+  - If any request fails, the UI shows “?”/“-” for that field without breaking the rest of the UI.
+
+
+### MVP1.4 summaries (mid-term memory) — assumptions (2026-03-01)
+- `midSummary` is added to `ContextPacket` as an optional field (`String?`):
+  - It is populated from `summaries` table by `(scene_id, viewer_key, kind)` and passed to the agent on every context build.
+  - If no summary exists, `midSummary=null` and the system falls back to short-term context (`visibleEventsTail`) only.
+- Viewer scoping is string-based for now (`dm` / `character:<id>`), and is still **trusted input** at the HTTP boundary (dev-only).
+- For MVP1.4.1–1.4.3, summaries may be written manually via dev endpoints; we do not yet enforce that the summary content was derived only from viewer-visible events.
+  - Leakage prevention for summary generation is planned when we implement automatic summarization (MVP1.4.4+) and add regression tests.
+
+### To revisit later (MVP1.4+ / MVP2)
+- Replace overview fan-out requests with a single aggregated endpoint (server-side), or add caching/throttling to avoid excessive polling.
+- Consider realtime transport (SSE/WebSocket) once multi-scene DM workflow stabilizes.
+- Introduce auth/roles before treating DM Console as anything beyond local dev.
+- Summaries are stored as a single plain-text blob per `(scene_id, viewer_key, kind)` (no version history).
+- LLM-based summarization is **dev-triggered** (manual button / dev endpoint) in MVP1, not automatic “every K events”.
+- Summary generation is **viewer-scoped** and must be built only from events visible to that viewer (VisibilityRouter remains SSOT).
+- On summarizer failure/unavailability, the system must degrade safely and continue using short-term context (recent visible events) without leaks.
+- Incremental summarization strategy (using `from_event_id` / `to_event_id` to summarize only new events) is deferred; MVP1 may summarize a bounded tail (N events) each time.
 
 ## Updating this document
 Whenever we say “ok for MVP0, but later we must change X”, add a bullet here under the relevant section.
