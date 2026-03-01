@@ -236,6 +236,12 @@
           <input id="sceneId" type="text" placeholder="scene id">
         </div>
         <div class="field">
+          <label for="activeSceneSelect">active scene</label>
+          <select id="activeSceneSelect">
+            <option value="">(no scenes loaded)</option>
+          </select>
+        </div>
+        <div class="field">
           <label for="maxEvents">maxEvents</label>
           <input id="maxEvents" type="number" value="60" min="1">
         </div>
@@ -295,6 +301,10 @@
         <div id="inboxList" class="list"></div>
       </div>
       <div class="panel">
+        <h3>Participants (active scene)</h3>
+        <div id="participantsList" class="list"></div>
+      </div>
+      <div class="panel">
         <h3>Events (DM view)</h3>
         <div class="field" style="max-width: 360px; margin-bottom: 8px;">
           <label for="eventsViewer">viewer</label>
@@ -315,6 +325,7 @@
   <script>
     const sessionInput = document.getElementById("sessionId");
     const sceneInput = document.getElementById("sceneId");
+    const activeSceneSelect = document.getElementById("activeSceneSelect");
     const maxEventsInput = document.getElementById("maxEvents");
     const inboxLimitInput = document.getElementById("inboxLimit");
     const dmEventType = document.getElementById("dmEventType");
@@ -324,9 +335,15 @@
     const dmCharacterIdInput = document.getElementById("dmCharacterId");
     const dmTextInput = document.getElementById("dmText");
     const inboxList = document.getElementById("inboxList");
+    const participantsList = document.getElementById("participantsList");
     const eventsViewerSelect = document.getElementById("eventsViewer");
     const eventsList = document.getElementById("eventsList");
     const logsEl = document.getElementById("logs");
+    const seedBtn = document.getElementById("seedBtn");
+    const tickBtn = document.getElementById("tickBtn");
+    const refreshBtn = document.getElementById("refreshBtn");
+    const dmPostBtn = document.getElementById("dmPostBtn");
+    let activeSceneId = "";
 
     function escapeHtml(value) {
       return String(value ?? "")
@@ -388,12 +405,34 @@
       return res.json();
     }
 
+    async function withButtonBusy(buttonEl, busyLabel, fn) {
+      if (!buttonEl) {
+        return fn();
+      }
+
+      const originalText = buttonEl.textContent;
+      buttonEl.disabled = true;
+      buttonEl.textContent = busyLabel;
+
+      try {
+        return await fn();
+      } finally {
+        buttonEl.textContent = originalText;
+        buttonEl.disabled = false;
+      }
+    }
+
     function getSceneId() {
       return sceneInput.value.trim();
     }
 
     function getSessionId() {
       return sessionInput.value.trim();
+    }
+
+    function getSelectedSceneId() {
+      const typed = getSceneId();
+      return typed || activeSceneId;
     }
 
     function getMaxEvents() {
@@ -404,6 +443,64 @@
     function getInboxLimit() {
       const n = parseInt(inboxLimitInput.value, 10);
       return Number.isFinite(n) && n > 0 ? n : 50;
+    }
+
+    function setActiveScene(sceneId, options = {}) {
+      const {
+        syncInput = true,
+        syncSelect = true,
+      } = options;
+      const nextSceneId = String(sceneId ?? "").trim();
+      const prevSceneId = activeSceneId;
+      activeSceneId = nextSceneId;
+
+      if (syncInput) {
+        sceneInput.value = nextSceneId;
+      }
+
+      if (syncSelect && activeSceneSelect) {
+        activeSceneSelect.value = nextSceneId;
+      }
+
+      if (nextSceneId && nextSceneId !== prevSceneId) {
+        log(`activeSceneId set to ${nextSceneId}`);
+      } else if (!nextSceneId && prevSceneId) {
+        log("activeSceneId cleared");
+      }
+    }
+
+    function formatSceneLabel(scene) {
+      const sceneName = String(scene?.name ?? "").trim() || "(unnamed scene)";
+      const sceneIdValue = String(scene?.sceneId ?? "").trim();
+      if (!sceneIdValue) return sceneName;
+      return `${sceneName} (${sceneIdValue.slice(0, 8)})`;
+    }
+
+    function renderSceneOptions(scenes) {
+      if (!activeSceneSelect) {
+        log("activeSceneSelect missing in DOM");
+        return;
+      }
+
+      activeSceneSelect.innerHTML = "";
+
+      if (!Array.isArray(scenes) || scenes.length === 0) {
+        const option = document.createElement("option");
+        option.value = "";
+        option.textContent = "(no scenes loaded)";
+        activeSceneSelect.appendChild(option);
+        activeSceneSelect.disabled = true;
+        return;
+      }
+
+      for (const scene of scenes) {
+        const option = document.createElement("option");
+        option.value = scene.sceneId || "";
+        option.textContent = formatSceneLabel(scene);
+        activeSceneSelect.appendChild(option);
+      }
+
+      activeSceneSelect.disabled = false;
     }
 
     function updateVisibilityModeUI() {
@@ -464,11 +561,76 @@
       eventsViewerSelect.value = hasCurrent ? current : "dm";
     }
 
+    async function loadScenes() {
+      const sessionId = getSessionId();
+      if (!sessionId) {
+        renderSceneOptions([]);
+        return;
+      }
+
+      try {
+        const data = await requestJson(`/sessions/${encodeURIComponent(sessionId)}/scenes`, {
+          method: "GET",
+        });
+        const scenes = Array.isArray(data?.scenes) ? data.scenes : [];
+        renderSceneOptions(scenes);
+        log(`loaded ${scenes.length} scenes`);
+
+        const preferredSceneId = getSceneId() || activeSceneId;
+        const hasPreferredScene = preferredSceneId && scenes.some((scene) => scene.sceneId === preferredSceneId);
+        const nextSceneId = hasPreferredScene
+          ? preferredSceneId
+          : (scenes[0]?.sceneId || "");
+
+        if (nextSceneId) {
+          setActiveScene(nextSceneId, { syncInput: true, syncSelect: true });
+        }
+      } catch (e) {
+        renderSceneOptions([]);
+        log("load scenes failed", e.message);
+      }
+    }
+
+    async function loadParticipants() {
+      const sceneId = getSelectedSceneId();
+      if (!sceneId) {
+        participantsList.innerHTML = '<div class="empty">Set sceneId first.</div>';
+        return;
+      }
+
+      try {
+        const data = await requestJson(`/scenes/${encodeURIComponent(sceneId)}/participants`, {
+          method: "GET",
+        });
+        const participants = Array.isArray(data?.participants) ? data.participants : [];
+        log(`loaded ${participants.length} participants for scene ${sceneId}`);
+
+        if (participants.length === 0) {
+          participantsList.innerHTML = '<div class="empty">No participants for this scene.</div>';
+          return;
+        }
+
+        participantsList.innerHTML = participants.map((participant) => `
+          <div class="item">
+            <div class="meta">
+              <span>role=${escapeHtml(participant.role ?? "-")}</span>
+            </div>
+            <div><b>${escapeHtml(participant.name ?? "(unnamed)")}</b></div>
+            <div class="mono">${escapeHtml(participant.characterId ?? "")}</div>
+          </div>
+        `).join("");
+      } catch (e) {
+        participantsList.innerHTML = '<div class="empty">Failed to load participants.</div>';
+        log("load participants failed", e.message);
+      }
+    }
+
     async function seedMvp0() {
       try {
         const data = await requestJson("/seed/mvp0", { method: "POST" });
         sessionInput.value = data.sessionId || "";
         sceneInput.value = data.sceneId || "";
+        setActiveScene(data.sceneId || "", { syncInput: true, syncSelect: false });
         log("seed ok", data);
         populatePcDropdown(data.pcIds);
         populateEventsViewer(data.pcIds);
@@ -582,16 +744,19 @@
     }
 
     async function loadInbox() {
-      const sceneId = getSceneId();
+      const sceneId = getSelectedSceneId();
       if (!sceneId) {
-        inboxList.innerHTML = '<div class="empty">Set sceneId first.</div>';
+        inboxList.innerHTML = '<div class="empty">Set active scene first.</div>';
         return;
       }
 
       const url = `/scenes/${encodeURIComponent(sceneId)}/inbox?status=pending&limit=${encodeURIComponent(getInboxLimit())}`;
 
       try {
+        log(`loading inbox for scene ${sceneId}`);
         const items = await requestJson(url, { method: "GET" });
+        const itemCount = Array.isArray(items) ? items.length : 0;
+        log(`loaded ${itemCount} inbox items for scene ${sceneId}`);
         if (!Array.isArray(items) || items.length === 0) {
           inboxList.innerHTML = '<div class="empty">No pending inbox items.</div>';
           return;
@@ -644,17 +809,19 @@
     }
 
     async function loadEvents() {
-      const sceneId = getSceneId();
+      const sceneId = getSelectedSceneId();
       if (!sceneId) {
-        eventsList.innerHTML = '<div class="empty">Set sceneId first.</div>';
+        eventsList.innerHTML = '<div class="empty">Set active scene first.</div>';
         return;
       }
 
       const viewer = eventsViewerSelect ? (eventsViewerSelect.value || "dm") : "dm";
       const url = `/scenes/${encodeURIComponent(sceneId)}/events?viewer=${encodeURIComponent(viewer)}`;
       try {
+        log(`loading events for scene ${sceneId} viewer=${viewer}`);
         const data = await requestJson(url, { method: "GET" });
         const events = Array.isArray(data.events) ? data.events.slice().reverse() : [];
+        log(`loaded ${events.length} events for scene ${sceneId}`);
         if (events.length === 0) {
           eventsList.innerHTML = '<div class="empty">No events.</div>';
           return;
@@ -689,15 +856,52 @@
     }
 
     async function refreshAll() {
-      await Promise.all([loadInbox(), loadEvents()]);
+      await loadScenes();
+      await Promise.all([loadParticipants(), loadInbox(), loadEvents()]);
       log("refresh done");
     }
 
-    document.getElementById("seedBtn").addEventListener("click", seedMvp0);
-    document.getElementById("tickBtn").addEventListener("click", tickScene);
-    document.getElementById("dmPostBtn").addEventListener("click", postDmEvent);
-    document.getElementById("refreshBtn").addEventListener("click", refreshAll);
+    if (seedBtn) {
+      seedBtn.addEventListener("click", async () => {
+        await withButtonBusy(seedBtn, "Seeding...", seedMvp0);
+      });
+    }
+    if (tickBtn) {
+      tickBtn.addEventListener("click", async () => {
+        log("tick started");
+        try {
+          await withButtonBusy(tickBtn, "Ticking...", tickScene);
+        } finally {
+          log("tick finished");
+        }
+      });
+    }
+    if (dmPostBtn) {
+      dmPostBtn.addEventListener("click", async () => {
+        await withButtonBusy(dmPostBtn, "Posting...", postDmEvent);
+      });
+    }
+    if (refreshBtn) {
+      refreshBtn.addEventListener("click", async () => {
+        log("refresh started");
+        try {
+          await withButtonBusy(refreshBtn, "Refreshing...", refreshAll);
+        } finally {
+          log("refresh finished");
+        }
+      });
+    }
     dmVisibilityMode.addEventListener("change", updateVisibilityModeUI);
+    if (activeSceneSelect) {
+      activeSceneSelect.addEventListener("change", async () => {
+        setActiveScene(activeSceneSelect.value || "", { syncInput: true, syncSelect: false });
+        await loadParticipants();
+        await loadInbox();
+        await loadEvents();
+      });
+    } else {
+      log("activeSceneSelect not found: scene selector disabled");
+    }
     if (dmCharacterSelect) {
       dmCharacterSelect.addEventListener("change", () => {
         if (dmCharacterSelect.value && dmCharacterIdInput) {

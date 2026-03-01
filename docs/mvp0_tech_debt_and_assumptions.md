@@ -130,6 +130,11 @@ This document captures **intentional MVP0 shortcuts** and **things that must be 
 - Publish-gate rule: only `agentResponse.observable_text` is written into the canonical event log (`events`) with visibility `scene:<sceneId>`.
   - `private_thoughts`, `ooc_to_dm`, and `plan_intent` remain DM-only in inbox and must never be published to `events`.
 - `published` status becomes meaningful: publish updates inbox status and appends a canonical `PC_SAY` event.
+- ## MVP1.2 AgentResponse field semantics assumption (2026-02-23)
+- **Prompt-level policy (MVP1.2):** we encode AgentResponse field semantics and consistency rules in the agent system prompt (see `docs/agentresponse_fields_spec_mvp1_2.md`) and treat it as the primary mechanism to align `mode/bid/fields` without changing core.
+- **`observable_text` empty-string policy:** because `observable_text` is required under the current strict JSON schema, we allow an **empty string only when `mode=stay_silent`**. For all other modes, `observable_text` must contain the corresponding content (speech and/or action).
+- **`state_observable` publishing (MVP1, Variant A):** `state_observable` stays part of the agent output and may be embedded (at publish time) into the canonical `PC_SAY` payload together with `observable_text`, as a simple string (no dedicated canonical event yet).
+- **To revisit later (Variant B):** we may split `state_observable` into a separate canonical `INTENT_TELEGRAPH` event (especially when there is no speech but there is notable non-verbal signaling), while preserving publish-gate and visibility rules.
 
 ### To revisit later
 - Formalize ContextPacket schema (Global Spec 6.3) and validate at the boundary.

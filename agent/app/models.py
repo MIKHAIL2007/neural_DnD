@@ -1,6 +1,6 @@
-from typing import Optional
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class HealthResponse(BaseModel):
@@ -13,7 +13,7 @@ class AgentResponse(BaseModel):
     private_thoughts: str
     ooc_to_dm: str
     plan_intent: str
-    bid_to_speak: float
-    mode: str
+    bid_to_speak: float = Field(ge=0, le=1)
+    mode: Literal["say", "interrupt", "stay_silent", "side_talk", "action"]
     reason: str
-    state_observable: Optional[str] = None
+    state_observable: str
