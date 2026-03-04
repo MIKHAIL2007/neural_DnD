@@ -1,6 +1,7 @@
 package app.store
 
 import app.model.ContextEvent
+import app.model.ContextFact
 import app.model.ContextPacket
 import app.model.Viewer
 
@@ -32,6 +33,12 @@ object ContextBuilder {
             viewerKey = viewerKey,
             kind = SummariesStore.DEFAULT_KIND,
         )
+        val facts = FactsStore.list(
+            sessionId = sessionId,
+            viewerKey = viewerKey,
+            kind = FactsStore.DEFAULT_KIND,
+            limit = 200,
+        ).sortedBy { it.factKey }
 
         val contextEvents = visibleEvents.map { event ->
             ContextEvent(
@@ -41,6 +48,15 @@ object ContextBuilder {
                 actorId = event.actorId,
                 payloadJson = event.payloadJson,
                 visibility = event.visibility,
+            )
+        }
+        val contextFacts = facts.map { fact ->
+            ContextFact(
+                factKey = fact.factKey,
+                factText = fact.factText,
+                sourceEventId = fact.sourceEventId,
+                confidence = fact.confidence,
+                updatedAt = fact.updatedAt,
             )
         }
 
@@ -67,6 +83,7 @@ object ContextBuilder {
             characterBibleImmutable = validatedCharacter.bibleImmutable,
             characterBibleMutable = validatedCharacter.bibleMutable,
             midSummary = summary?.content,
+            facts = contextFacts,
             outputContract = outputContract,
         )
     }

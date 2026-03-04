@@ -1,0 +1,2 @@
+ALTER TABLE facts
+    ADD COLUMN tags TEXT NULL;

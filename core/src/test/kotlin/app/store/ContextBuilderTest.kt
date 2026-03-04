@@ -110,6 +110,67 @@ class ContextBuilderTest {
     }
 
     @Test
+    fun buildIncludesViewerScopedFactsOnly() {
+        Db.init()
+
+        val seeded = SeedService.seedMvp0()
+        val sessionId = seeded.sessionId
+        val sceneId = seeded.sceneId
+        val pcId = seeded.pcIds.first()
+
+        FactsStore.upsert(
+            sessionId = sessionId,
+            sceneId = sceneId,
+            viewerKey = "dm",
+            factKey = "npc:innkeeper",
+            factText = "Innkeeper is named Branna",
+            sourceEventId = 1L,
+            confidence = 0.95,
+        )
+        FactsStore.upsert(
+            sessionId = sessionId,
+            sceneId = sceneId,
+            viewerKey = "character:$pcId",
+            factKey = "npc:innkeeper",
+            factText = "The barkeep might be called Bran",
+            sourceEventId = 1L,
+            confidence = 0.4,
+        )
+        FactsStore.upsert(
+            sessionId = sessionId,
+            sceneId = sceneId,
+            viewerKey = "dm",
+            factKey = "location:tavern",
+            factText = "This is the Broken Mug tavern",
+            sourceEventId = 2L,
+            confidence = 0.8,
+        )
+
+        val dmContext = ContextBuilder.build(
+            sessionId = sessionId,
+            sceneId = sceneId,
+            characterId = pcId,
+            maxEvents = 200,
+            viewer = Viewer.DM,
+        )
+        val pcContext = ContextBuilder.build(
+            sessionId = sessionId,
+            sceneId = sceneId,
+            characterId = pcId,
+            maxEvents = 200,
+            viewer = Viewer.Character(pcId),
+        )
+
+        assertEquals(listOf("location:tavern", "npc:innkeeper"), dmContext.facts.map { it.factKey })
+        assertEquals("Innkeeper is named Branna", dmContext.facts.first { it.factKey == "npc:innkeeper" }.factText)
+        assertFalse(dmContext.facts.any { it.factText == "The barkeep might be called Bran" })
+
+        assertEquals(listOf("npc:innkeeper"), pcContext.facts.map { it.factKey })
+        assertEquals("The barkeep might be called Bran", pcContext.facts.first().factText)
+        assertFalse(pcContext.facts.any { it.factText == "Innkeeper is named Branna" })
+    }
+
+    @Test
     fun buildUsesLatestVisibleDmFrameTextAsPlainSceneBrief() {
         Db.init()
 

@@ -1,5 +1,9 @@
 package app.agents
 
+import app.model.AgentFactGenerateRequest
+import app.model.AgentFactGenerateResponse
+import app.model.AgentFactRetrieveRequest
+import app.model.AgentFactRetrieveResponse
 import app.model.AgentSummaryRequest
 import app.model.AgentSummaryResponse
 import app.model.AgentResponse
@@ -41,6 +45,20 @@ object AgentClient {
 
     suspend fun summarize(request: AgentSummaryRequest): AgentSummaryResponse {
         return httpClient.post("$baseUrl/agent/summarize") {
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }.body()
+    }
+
+    suspend fun retrieveFacts(request: AgentFactRetrieveRequest): AgentFactRetrieveResponse {
+        return httpClient.post("$baseUrl/agent/facts/retrieve") {
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }.body()
+    }
+
+    suspend fun generateFacts(request: AgentFactGenerateRequest): AgentFactGenerateResponse {
+        return httpClient.post("$baseUrl/agent/facts/generate") {
             contentType(ContentType.Application.Json)
             setBody(request)
         }.body()

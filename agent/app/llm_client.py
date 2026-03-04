@@ -54,6 +54,54 @@ SUMMARY_RESPONSE_JSON_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
+FACT_RETRIEVAL_RESPONSE_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "selected": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "factKey": {"type": "string"},
+                    "citedEventId": {"type": "integer"},
+                    "score": {"type": "number", "minimum": 0, "maximum": 1},
+                    "why": {"type": "string"},
+                },
+                "required": ["factKey", "citedEventId", "score", "why"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["selected"],
+    "additionalProperties": False,
+}
+
+FACT_GENERATION_RESPONSE_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "facts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "factKey": {"type": "string"},
+                    "factText": {"type": "string"},
+                    "citedEventId": {"type": ["integer", "null"]},
+                    "confidence": {"type": ["number", "null"]},
+                    "tags": {
+                        "type": ["array", "null"],
+                        "items": {"type": "string"},
+                    },
+                },
+                "required": ["factKey", "factText", "citedEventId", "confidence", "tags"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["facts"],
+    "additionalProperties": False,
+}
+
 
 class LlmRequestError(RuntimeError):
     """Raised when the OpenAI request fails or returns invalid output."""
@@ -275,20 +323,72 @@ def _render_summary_visible_events(payload: dict[str, Any]) -> list[str]:
     return rendered
 
 
+def _summary_mode(viewer: str) -> str:
+    return "character" if viewer.startswith("character:") else "dm"
+
+
+
+def _summary_has_previous_summary(payload: dict[str, Any]) -> bool:
+    return bool(_to_compact_text(payload.get("previous_summary")).strip())
+
+
+
+def _summary_visible_event_count(payload: dict[str, Any]) -> int:
+    events = payload.get("visible_events_tail")
+    if not isinstance(events, list):
+        return 0
+    return sum(1 for event in events if _to_compact_text(event).strip())
+
+
+
+def _summary_line_bounds(payload: dict[str, Any], mode: str) -> tuple[bool, int, int]:
+    allow_short = (
+        mode == "character"
+        and (not _summary_has_previous_summary(payload))
+        and (_summary_visible_event_count(payload) <= 1)
+    )
+    if allow_short:
+        return True, 2, 5
+    return False, 8, 12
+
+
+
 def _build_summary_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
     viewer = _to_compact_text(payload.get("viewer")) or "unknown"
+    mode = _summary_mode(viewer)
     kind = _to_compact_text(payload.get("kind")) or "mid_scene_v1"
     scene_id = _to_compact_text(payload.get("scene_id")) or "unknown"
     scene_brief = _to_compact_text(payload.get("scene_brief")) or "No scene brief"
     previous_summary = _to_compact_text(payload.get("previous_summary"))
     from_event_id = _to_compact_text(payload.get("from_event_id")) or "null"
     to_event_id = _to_compact_text(payload.get("to_event_id")) or "null"
+    allow_short, min_lines, max_lines = _summary_line_bounds(payload, mode)
 
     event_lines = _render_summary_visible_events(payload)
     if event_lines:
         events_block = "\n".join(f"- {line}" for line in event_lines)
     else:
         events_block = "- (no visible events provided)"
+
+    if mode == "character":
+        mode_rule = (
+            "- Character mode: content MUST read as diegetic roleplay memory grounded only in what this character could remember from the provided context.\n"
+            "- Character mode: do NOT mention viewer, kind, scene_id, event ids, visible_events_tail, previous_summary, prompt instructions, merge process, or character id.\n"
+            "- Character mode: do NOT write meta lines such as 'No prior summary exists' or anything about missing prior summary.\n"
+        )
+    else:
+        mode_rule = (
+            "- DM mode: content may be a concise meta/structural report for the DM, but it must still stay strictly within the provided facts.\n"
+        )
+
+    if allow_short:
+        length_rule = (
+            f"- Because previous_summary is empty and the visible context is sparse, content may be shorter: {min_lines}-{max_lines} short bullet lines.\n"
+        )
+    else:
+        length_rule = (
+            f"- content must be {min_lines}-{max_lines} short bullet lines, separated by newline characters, and each line must start with \"- \".\n"
+        )
 
     system_prompt = (
         "Scene Summary Contract (MVP1.4)\n"
@@ -298,7 +398,9 @@ def _build_summary_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
         "- Preserve viewer scoping exactly: do not infer events this viewer could not observe.\n"
         "- If previous_summary is provided, merge it only when it remains consistent with the provided visible context.\n"
         "- Keep uncertainty honest; if the input is sparse, say less rather than filling gaps.\n"
-        "- content must be 8-12 short bullet lines, separated by newline characters, and each line must start with \"- \".\n"
+        f"{mode_rule}"
+        f"{length_rule}"
+        "- Every line in content must start with \"- \".\n"
         "- fromEventId and toEventId must copy the provided event range when available; otherwise return null.\n"
         "- Return ONLY strict JSON matching the schema. No markdown, no code fences, no extra text.\n"
     )
@@ -326,16 +428,215 @@ def _build_summary_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def _validate_summary_content_format(content: str) -> None:
+def _facts_retrieval_mode(viewer: str) -> str:
+    return "character" if viewer.startswith("character:") else "dm"
+
+
+def _build_fact_retrieval_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    viewer = _to_compact_text(payload.get("viewer")) or "unknown"
+    mode = _facts_retrieval_mode(viewer)
+    query = _to_compact_text(payload.get("query")) or ""
+    limit = _to_compact_text(payload.get("limit")) or "0"
+
+    raw_candidates = payload.get("candidates")
+    candidates: list[dict[str, Any]] = [candidate for candidate in raw_candidates if isinstance(candidate, dict)] if isinstance(raw_candidates, list) else []
+    if candidates:
+        candidates_block = "\n".join(
+            "- "
+            + _truncate(
+                " ".join(
+                    [
+                        f"factKey={_to_compact_text(candidate.get('factKey'))}",
+                        f"sourceEventId={_to_compact_text(candidate.get('sourceEventId'))}",
+                        f"confidence={_to_compact_text(candidate.get('confidence')) or 'null'}",
+                        f"tags={_to_compact_text(candidate.get('tags')) or '[]'}",
+                        f"factText={_to_compact_text(candidate.get('factText'))}",
+                    ]
+                ),
+                420,
+            )
+            for candidate in candidates
+        )
+    else:
+        candidates_block = "- (no candidates provided)"
+
+    raw_visible_events = payload.get("visible_events_tail")
+    visible_events = [event for event in raw_visible_events if isinstance(event, str)] if isinstance(raw_visible_events, list) else []
+    if visible_events:
+        events_block = "\n".join(f"- {_truncate(event, 320)}" for event in visible_events)
+    else:
+        events_block = "- (no visible events provided)"
+
+    if mode == "character":
+        why_rule = (
+            "- Character mode: each why must be short, plain, and in-world in tone; do NOT mention viewer, candidates, visible_events_tail, eventId, prompt rules, or instructions.\n"
+        )
+    else:
+        why_rule = (
+            "- DM mode: why may be concise and analytical, but keep it short and grounded in the provided facts.\n"
+        )
+
+    system_prompt = (
+        "Facts Retrieval Contract (MVP1.5)\n"
+        "- Select the most relevant facts for the query.\n"
+        "- You may use ONLY the provided candidates and visible_events_tail.\n"
+        "- Do NOT invent facts, fact keys, event ids, tags, or evidence.\n"
+        "- Return at most limit selected items.\n"
+        "- Every selected factKey MUST come from candidates.\n"
+        "- Every selected item MUST use citedEventId exactly equal to that candidate's sourceEventId.\n"
+        "- Never select a candidate without a sourceEventId.\n"
+        "- If nothing is relevant, return selected as an empty list.\n"
+        f"{why_rule}"
+        "- score must be a numeric relevance value in [0,1].\n"
+        "- why must be non-empty and one short line.\n"
+        "- Return ONLY strict JSON matching the schema. No markdown, no code fences, no extra text.\n"
+    )
+
+    user_prompt = (
+        f"viewer: {viewer}\n"
+        f"limit: {limit}\n"
+        f"query: {query}\n\n"
+        f"visible_events_tail:\n{events_block}\n\n"
+        f"candidates:\n{candidates_block}\n"
+    )
+
+    return [
+        {
+            "role": "system",
+            "content": [{"type": "input_text", "text": system_prompt}],
+        },
+        {
+            "role": "user",
+            "content": [{"type": "input_text", "text": user_prompt}],
+        },
+    ]
+
+
+def _build_fact_generation_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    viewer = _to_compact_text(payload.get("viewer")) or "unknown"
+    mode = _facts_retrieval_mode(viewer)
+    scene_brief = _to_compact_text(payload.get("scene_brief")) or "No scene brief"
+    max_facts = _to_compact_text(payload.get("max_facts")) or "0"
+
+    raw_visible_events = payload.get("visible_events_tail")
+    visible_events = [event for event in raw_visible_events if isinstance(event, str)] if isinstance(raw_visible_events, list) else []
+    if visible_events:
+        events_block = "\n".join(f"- {_truncate(event, 320)}" for event in visible_events)
+    else:
+        events_block = "- (no visible events provided)"
+
+    raw_existing_facts = payload.get("existing_facts")
+    existing_facts = [fact for fact in raw_existing_facts if isinstance(fact, dict)] if isinstance(raw_existing_facts, list) else []
+    if existing_facts:
+        existing_facts_block = "\n".join(
+            "- "
+            + _truncate(
+                " ".join(
+                    [
+                        f"factKey={_to_compact_text(fact.get('factKey'))}",
+                        f"sourceEventId={_to_compact_text(fact.get('sourceEventId')) or 'null'}",
+                        f"confidence={_to_compact_text(fact.get('confidence')) or 'null'}",
+                        f"tags={_to_compact_text(fact.get('tags')) or '[]'}",
+                        f"factText={_to_compact_text(fact.get('factText'))}",
+                    ]
+                ),
+                420,
+            )
+            for fact in existing_facts
+        )
+    else:
+        existing_facts_block = "- (no existing facts provided)"
+
+    if mode == "character":
+        character_rule = (
+            "- Character mode: factText must avoid meta language; do NOT mention viewer, eventId, visible_events_tail, prompt rules, or instructions.\n"
+        )
+    else:
+        character_rule = ""
+
+    system_prompt = (
+        "Facts Generation Contract (MVP1.5)\n"
+        "- Generate short, stable, atomic facts using ONLY scene_brief, visible_events_tail, and existing_facts.\n"
+        "- Do NOT invent names, quests, places, factions, motives, or hidden details that are not explicitly supported by the provided context.\n"
+        "- Every generated fact MUST include citedEventId.\n"
+        "- citedEventId MUST be one of the eventIds present in visible_events_tail.\n"
+        "- Prefer long-lived, useful facts over momentary scene flavor.\n"
+        "- Do NOT generate low-value ambient facts.\n"
+        "- Do NOT split one idea into multiple facts.\n"
+        "- If a fact is based on what someone said, phrase it as that speaker saying or mentioning it, and do NOT restate it as an objective claim.\n"
+        "- If replacing or refining an existing fact, reuse the same factKey; otherwise do NOT create near-duplicate keys.\n"
+        "- Prefer factKey namespaces such as npc:, location:, quest:, rumor:, pc:, faction:, religion:, other:.\n"
+        "- Prefer tags chosen from npc/location/quest/rumor/pc/faction/religion/other when applicable.\n"
+        "- Do NOT use tag=other except for important system facts such as rules, laws, curfews, hard restrictions, or global constraints that are explicitly stated.\n"
+        "- Never use tag=other for ambience.\n"
+        "- Avoid duplicating existing facts unless updating them is clearly justified by the visible evidence.\n"
+        "- Return at most max_facts facts.\n"
+        f"{character_rule}"
+        "- Return ONLY strict JSON matching the schema. No markdown, no code fences, no extra text.\n"
+    )
+
+    user_prompt = (
+        f"viewer: {viewer}\n"
+        f"max_facts: {max_facts}\n\n"
+        f"scene_brief:\n{_truncate(scene_brief, 1500)}\n\n"
+        f"visible_events_tail:\n{events_block}\n\n"
+        f"existing_facts:\n{existing_facts_block}\n"
+    )
+
+    return [
+        {
+            "role": "system",
+            "content": [{"type": "input_text", "text": system_prompt}],
+        },
+        {
+            "role": "user",
+            "content": [{"type": "input_text", "text": user_prompt}],
+        },
+    ]
+
+
+CHARACTER_SUMMARY_META_PATTERNS = (
+    "viewer",
+    "kind:",
+    "kind=",
+    "scene_id",
+    "eventid",
+    "event id",
+    "visible_events_tail",
+    "visible events tail",
+    "previous_summary",
+    "previous summary",
+    "prompt asks",
+    "tail contains",
+    "merge summary",
+    "your character id",
+    "no prior summary exists",
+    "no previous summary",
+)
+
+
+
+def _validate_summary_content_format(
+    content: str,
+    *,
+    mode: str,
+    allow_short: bool,
+    min_lines: int,
+    max_lines: int,
+) -> None:
     lines = content.strip().splitlines()
     line_count = len(lines)
     sample = [_truncate(line, 80) for line in lines[:2]]
 
-    if line_count < 8 or line_count > 12:
+    if line_count < min_lines or line_count > max_lines:
         if SETTINGS.llm_debug_log:
             logger.info(
-                "summary format invalid reason=line_count line_count=%s sample=%s",
+                "summary format invalid reason=line_count mode=%s allow_short=%s line_count=%s expected=%s-%s sample=%s",
+                mode,
+                allow_short,
                 line_count,
+                min_lines,
+                max_lines,
                 sample,
             )
         raise LlmRequestError("summary format invalid")
@@ -343,20 +644,221 @@ def _validate_summary_content_format(content: str) -> None:
     if any(not line.startswith("- ") for line in lines):
         if SETTINGS.llm_debug_log:
             logger.info(
-                "summary format invalid reason=bullet_prefix line_count=%s sample=%s",
+                "summary format invalid reason=bullet_prefix mode=%s allow_short=%s line_count=%s sample=%s",
+                mode,
+                allow_short,
                 line_count,
                 sample,
             )
         raise LlmRequestError("summary format invalid")
 
+    if mode == "character":
+        lowered = content.lower()
+        for pattern in CHARACTER_SUMMARY_META_PATTERNS:
+            if pattern in lowered:
+                if SETTINGS.llm_debug_log:
+                    logger.info(
+                        "summary format invalid reason=meta_pattern mode=%s pattern=%s sample=%s",
+                        mode,
+                        pattern,
+                        sample,
+                    )
+                raise LlmRequestError("summary format invalid")
 
-def _validate_summary_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    content = payload.get("content")
+
+
+def _validate_summary_payload(summary_payload: dict[str, Any], request_payload: dict[str, Any]) -> dict[str, Any]:
+    content = summary_payload.get("content")
     if not isinstance(content, str):
         raise LlmRequestError("summary format invalid")
 
-    _validate_summary_content_format(content)
-    return payload
+    viewer = _to_compact_text(request_payload.get("viewer"))
+    mode = _summary_mode(viewer)
+    allow_short, min_lines, max_lines = _summary_line_bounds(request_payload, mode)
+    _validate_summary_content_format(
+        content,
+        mode=mode,
+        allow_short=allow_short,
+        min_lines=min_lines,
+        max_lines=max_lines,
+    )
+    return summary_payload
+
+
+CHARACTER_FACT_RETRIEVAL_WHY_META_PATTERNS = (
+    "viewer",
+    "candidate",
+    "candidates",
+    "visible_events_tail",
+    "visible events tail",
+    "eventid",
+    "event id",
+    "prompt",
+    "instruction",
+)
+
+CHARACTER_FACT_GENERATION_META_PATTERNS = (
+    "viewer",
+    "eventid",
+    "event id",
+    "visible_events_tail",
+    "visible events tail",
+    "prompt",
+    "instruction",
+)
+
+CHARACTER_FACT_GENERATION_AMBIENT_PATTERNS = (
+    "quiet",
+    "loud",
+    "smoky",
+    "crowded",
+)
+
+SYSTEM_FACT_TEXT_PATTERNS = (
+    "must",
+    "cannot",
+    "can't",
+    "forbidden",
+    "rule",
+    "law",
+    "curfew",
+    "restriction",
+    "required",
+)
+
+
+def _validate_fact_retrieval_payload(
+    response_payload: dict[str, Any],
+    request_payload: dict[str, Any],
+) -> dict[str, Any]:
+    selected = response_payload.get("selected")
+    if not isinstance(selected, list):
+        raise LlmRequestError("facts retrieval format invalid")
+
+    raw_limit = request_payload.get("limit")
+    limit = raw_limit if isinstance(raw_limit, int) and not isinstance(raw_limit, bool) else 0
+    if len(selected) > limit:
+        raise LlmRequestError("facts retrieval format invalid")
+
+    raw_candidates = request_payload.get("candidates")
+    candidate_fact_keys: set[str] = set()
+    if isinstance(raw_candidates, list):
+        for candidate in raw_candidates:
+            if not isinstance(candidate, dict):
+                continue
+            fact_key = candidate.get("factKey")
+            if isinstance(fact_key, str):
+                candidate_fact_keys.add(fact_key)
+
+    seen_fact_keys: set[str] = set()
+    mode = _facts_retrieval_mode(_to_compact_text(request_payload.get("viewer")))
+    for item in selected:
+        if not isinstance(item, dict):
+            raise LlmRequestError("facts retrieval format invalid")
+
+        fact_key = item.get("factKey")
+        if not isinstance(fact_key, str) or not fact_key.strip():
+            raise LlmRequestError("facts retrieval format invalid")
+        if fact_key in seen_fact_keys:
+            raise LlmRequestError("facts retrieval format invalid")
+        if fact_key not in candidate_fact_keys:
+            raise LlmRequestError("facts retrieval format invalid")
+        seen_fact_keys.add(fact_key)
+
+        cited_event_id = item.get("citedEventId")
+        if not isinstance(cited_event_id, int) or isinstance(cited_event_id, bool):
+            raise LlmRequestError("facts retrieval format invalid")
+
+        score = item.get("score")
+        if not isinstance(score, (int, float)) or isinstance(score, bool) or score < 0 or score > 1:
+            raise LlmRequestError("facts retrieval format invalid")
+
+        why = item.get("why")
+        if not isinstance(why, str) or not why.strip():
+            raise LlmRequestError("facts retrieval format invalid")
+        if mode == "character":
+            lowered_why = why.lower()
+            if any(pattern in lowered_why for pattern in CHARACTER_FACT_RETRIEVAL_WHY_META_PATTERNS):
+                raise LlmRequestError("facts retrieval format invalid")
+
+    return response_payload
+
+
+def _validate_fact_generation_payload(
+    response_payload: dict[str, Any],
+    request_payload: dict[str, Any],
+) -> dict[str, Any]:
+    facts = response_payload.get("facts")
+    if not isinstance(facts, list):
+        raise LlmRequestError("facts generation format invalid")
+
+    raw_max_facts = request_payload.get("max_facts")
+    max_facts = raw_max_facts if isinstance(raw_max_facts, int) and not isinstance(raw_max_facts, bool) else 0
+    if len(facts) > max_facts:
+        raise LlmRequestError("facts generation format invalid")
+
+    filtered_facts: list[dict[str, Any]] = []
+    seen_fact_keys: set[str] = set()
+    mode = _facts_retrieval_mode(_to_compact_text(request_payload.get("viewer")))
+    for item in facts:
+        if not isinstance(item, dict):
+            raise LlmRequestError("facts generation format invalid")
+
+        fact_key = item.get("factKey")
+        if not isinstance(fact_key, str) or not fact_key.strip():
+            raise LlmRequestError("facts generation format invalid")
+
+        fact_text = item.get("factText")
+        if not isinstance(fact_text, str) or not fact_text.strip():
+            raise LlmRequestError("facts generation format invalid")
+
+        cited_event_id = item.get("citedEventId")
+        if not isinstance(cited_event_id, int) or isinstance(cited_event_id, bool):
+            raise LlmRequestError("facts generation format invalid")
+
+        confidence = item.get("confidence")
+        if confidence is not None and (
+            not isinstance(confidence, (int, float))
+            or isinstance(confidence, bool)
+            or confidence < 0
+            or confidence > 1
+        ):
+            raise LlmRequestError("facts generation format invalid")
+
+        tags = item.get("tags")
+        if tags is not None and (
+            not isinstance(tags, list)
+            or any(not isinstance(tag, str) or not tag.strip() for tag in tags)
+        ):
+            raise LlmRequestError("facts generation format invalid")
+        if tags is None:
+            item["tags"] = []
+            tags = item["tags"]
+
+        normalized_tags = {
+            tag.strip().lower()
+            for tag in tags
+        } if isinstance(tags, list) else set()
+
+        if mode == "character":
+            lowered_text = fact_text.lower()
+            if any(pattern in lowered_text for pattern in CHARACTER_FACT_GENERATION_META_PATTERNS):
+                raise LlmRequestError("facts generation format invalid")
+            looks_ambient = any(pattern in lowered_text for pattern in CHARACTER_FACT_GENERATION_AMBIENT_PATTERNS)
+            looks_system_like = (
+                "other" in normalized_tags
+                and any(pattern in lowered_text for pattern in SYSTEM_FACT_TEXT_PATTERNS)
+            )
+            if looks_ambient and not looks_system_like:
+                continue
+
+        if fact_key in seen_fact_keys:
+            raise LlmRequestError("facts generation format invalid")
+        seen_fact_keys.add(fact_key)
+        filtered_facts.append(item)
+
+    response_payload["facts"] = filtered_facts
+    return response_payload
 
 
 def _log_request(status: str, latency_ms: float, was_retry: bool) -> None:
@@ -600,7 +1102,7 @@ def generate_summary_response(payload: dict[str, Any]) -> dict[str, Any]:
     if parsed_object is not None:
         if not isinstance(parsed_object, dict):
             raise LlmRequestError("llm summary parsed output must be a JSON object")
-        return _validate_summary_payload(parsed_object)
+        return _validate_summary_payload(parsed_object, payload)
 
     output_text = _extract_output_text(response_json)
     parsed = _parse_json_object_from_string(output_text)
@@ -609,7 +1111,67 @@ def generate_summary_response(payload: dict[str, Any]) -> dict[str, Any]:
 
     if not isinstance(parsed, dict):
         raise LlmRequestError("llm summary must be a JSON object")
-    return _validate_summary_payload(parsed)
+    return _validate_summary_payload(parsed, payload)
+
+
+def generate_fact_retrieval_response(payload: dict[str, Any]) -> dict[str, Any]:
+    provider = SETTINGS.llm_provider
+    has_openai_key = bool(SETTINGS.openai_api_key)
+
+    if provider != "openai" or not has_openai_key:
+        raise LlmRequestError("facts retrieval llm provider unavailable")
+
+    messages = _build_fact_retrieval_messages(payload)
+    response_json = _post_openai_responses_with_schema(
+        messages,
+        schema_name="FactRetrieval",
+        schema=FACT_RETRIEVAL_RESPONSE_JSON_SCHEMA,
+    )
+
+    parsed_object = _extract_output_object(response_json)
+    if parsed_object is not None:
+        if not isinstance(parsed_object, dict):
+            raise LlmRequestError("llm facts retrieval parsed output must be a JSON object")
+        return _validate_fact_retrieval_payload(parsed_object, payload)
+
+    output_text = _extract_output_text(response_json)
+    parsed = _parse_json_object_from_string(output_text)
+    if parsed is None:
+        raise LlmRequestError("llm response is not valid facts retrieval JSON")
+
+    if not isinstance(parsed, dict):
+        raise LlmRequestError("llm facts retrieval must be a JSON object")
+    return _validate_fact_retrieval_payload(parsed, payload)
+
+
+def generate_fact_generation_response(payload: dict[str, Any]) -> dict[str, Any]:
+    provider = SETTINGS.llm_provider
+    has_openai_key = bool(SETTINGS.openai_api_key)
+
+    if provider != "openai" or not has_openai_key:
+        raise LlmRequestError("facts generation llm provider unavailable")
+
+    messages = _build_fact_generation_messages(payload)
+    response_json = _post_openai_responses_with_schema(
+        messages,
+        schema_name="FactGeneration",
+        schema=FACT_GENERATION_RESPONSE_JSON_SCHEMA,
+    )
+
+    parsed_object = _extract_output_object(response_json)
+    if parsed_object is not None:
+        if not isinstance(parsed_object, dict):
+            raise LlmRequestError("llm facts generation parsed output must be a JSON object")
+        return _validate_fact_generation_payload(parsed_object, payload)
+
+    output_text = _extract_output_text(response_json)
+    parsed = _parse_json_object_from_string(output_text)
+    if parsed is None:
+        raise LlmRequestError("llm response is not valid facts generation JSON")
+
+    if not isinstance(parsed, dict):
+        raise LlmRequestError("llm facts generation must be a JSON object")
+    return _validate_fact_generation_payload(parsed, payload)
 
 
 def generate_agent_response(payload: dict[str, Any]) -> dict[str, Any]:

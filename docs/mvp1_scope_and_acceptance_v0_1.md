@@ -60,7 +60,8 @@ MVP1 НЕ включает:
 
 ### A) Multi-scene / Split-party (MVP1-specific)
 - Все операции персонажа и контекста валидируют membership: `character.scene_id` должен совпадать с `sceneId` запроса.
-- Никакие события/summary/facts из сцены B не попадают в контекст персонажа из сцены A (и наоборот).
+- Никакие события и scene-scoped summaries из сцены B не попадают в short-term контекст персонажа из сцены A (и наоборот).
+- Facts — viewer-scoped и session-scoped: они могут переноситься между сценами в рамках одной сессии, но не между viewer'ами.
 - DM имеет доступ ко всем сценам (DM viewer).
 
 ### B) Visibility routing is SSOT (Global Spec §6.1 + MVP0 invariant)
@@ -128,8 +129,9 @@ MVP1 требует минимум **1 реального провайдера +
 Минимум **2 сцены (A и B)** в одной сессии и подключён хотя бы **1 реальный LLM-провайдер**.
 
 1) **Split party корректен**
-- PC_A не получает контекст сцены B и не реагирует на события B.
-- PC_B не получает контекст сцены A и не реагирует на события A.
+- PC_A не получает short-term контекст сцены B и не реагирует на события B.
+- PC_B не получает short-term контекст сцены A и не реагирует на события A.
+- Long-term facts могут переноситься между сценами в рамках той же session, но только для того же viewer.
 - DM видит обе сцены.
 
 2) **Память стабильна (mid/long) на реальных ответах**
@@ -187,18 +189,23 @@ MVP1 требует минимум **1 реального провайдера +
 Новая таблица (минимальный контракт):
 - `facts`
   - `fact_id` (PK)
-  - `session_id`
-  - `scene_id` (nullable или обязательна — зависит от spec facts)
-  - `viewer_type`, `viewer_id`
+  - `session_id` (scope key)
+  - `scene_id` (origin / last-update scene; не часть identity)
+  - `viewer_key` (`dm` | `character:<id>`)
+  - `kind`
   - `fact_key` (например, “npc:Name”, “place:City”)
   - `fact_text` (TEXT)
   - `source_event_id` (event_id)
   - `confidence` (optional)
-  - `created_at`
+  - `tags` (optional)
+  - `updated_at`
+
+Уникальность:
+- `(session_id, viewer_key, kind, fact_key)`
 
 Индексы:
-- `(session_id, viewer_type, viewer_id)`
-- `(session_id, scene_id)`
+- `(session_id, viewer_key)`
+- `(scene_id, viewer_key)`
 - `(source_event_id)`
 
 #### C) Индексы event log (желательно в MVP1)

@@ -62,4 +62,24 @@ object EventStore {
                 )
             }
     }
+
+    fun getById(eventId: Long): Event? = transaction {
+        EventsTable
+            .selectAll()
+            .andWhere { EventsTable.eventId eq eventId }
+            .limit(1)
+            .map { row ->
+                Event(
+                    eventId = row[EventsTable.eventId],
+                    ts = row[EventsTable.ts],
+                    sessionId = row[EventsTable.sessionId],
+                    sceneId = row[EventsTable.sceneId],
+                    type = row[EventsTable.type],
+                    actorId = row[EventsTable.actorId],
+                    payloadJson = row[EventsTable.payloadJson],
+                    visibility = row[EventsTable.visibility],
+                )
+            }
+            .firstOrNull()
+    }
 }

@@ -329,6 +329,36 @@ We created `docs/mvp1_scope_and_acceptance_v0_1.md` and locked the following MVP
 - Viewer scoping is string-based for now (`dm` / `character:<id>`), and is still **trusted input** at the HTTP boundary (dev-only).
 - For MVP1.4.1–1.4.3, summaries may be written manually via dev endpoints; we do not yet enforce that the summary content was derived only from viewer-visible events.
   - Leakage prevention for summary generation is planned when we implement automatic summarization (MVP1.4.4+) and add regression tests.
+- For viewer `character:<id>`, the LLM-generated midSummary is enforced as **diegetic memory**:
+  - prompt forbids meta-language (viewer/kind/scene_id/event ids/visible_events_tail/previous_summary/merge/process),
+  - a **fail-fast validator** rejects common meta-patterns to prevent “metagame” leakage.
+- A **short summary (2–5 bullets)** is allowed only when:
+  - viewer is `character:<id>`,
+  - `previous_summary` is empty,
+  - visible context is extremely sparse (currently approximated by `visible_events_tail` non-empty line count ≤ 1).
+  - Otherwise summary must be 8–12 bullet lines.
+- This is an MVP heuristic and may cause false rejects; later iterations may replace it with a repair loop or a more precise “meaningful event” counter.
+
+
+### MVP1.5 (Facts store) — dev API & storage assumptions 
+
+- Facts are stored as atomic records in `facts` table and are **viewer-scoped** by `(session_id, viewer_key, kind, fact_key)` (upsert).
+- Facts are now **portable across scenes within the same session**. `scene_id` is retained as origin / last-update scene metadata, but it is not part of the fact identity key.
+- Facts API is currently **dev-only** and trusts `viewer` as input (no auth; minimal validation beyond `sceneExists`).
+  - “No leakage” is enforced by how facts are produced/retrieved: all read paths still scope by `viewer_key`, and extractors must use `VisibilityRouter`.
+- Retrieval now exists in MVP1 as dev/runtime primitives (ContextBuilder facts load, lexical retrieval, and LLM retrieval), but ranking/policy is still evolving and remains best-effort.
+- Facts LLM retrieval (MVP1.5.4) currently uses medium proofness validation only: a selected fact must come from the viewer-scoped candidate set, its
+  `citedEventId` must exactly match that fact's `sourceEventId`, and that cited event must still be visible to the same viewer by `VisibilityRouter`
+  rules (checked via `EventStore` + visibility routing), even if it is older than the current tail window. Full semantic proofness (checking whether the
+  fact content is actually entailed by the cited event text) is deferred to a later verifier/NLI pass.
+- Facts generation is currently **manual / dev-triggered** (button + dev endpoint), not automatic “every K events”.
+- Proofness at write-time is **medium level**:
+  - each generated fact must include `citedEventId`,
+  - and that cited event id must be present in the viewer-visible event window used for generation before it is written as `sourceEventId`.
+- Full semantic proofness (checking whether `factText` is truly entailed by the cited event content) is deferred to a later verifier/NLI pass.
+- Facts taxonomy is **best-effort** in MVP1 (recommended prefixes like `npc:`, `location:`, `quest:` etc.), but not strictly enforced yet.
+- In **character mode**, the agent validator may silently drop low-value “ambient” facts (e.g., quiet/crowded) instead of failing the whole response.
+
 
 ### To revisit later (MVP1.4+ / MVP2)
 - Replace overview fan-out requests with a single aggregated endpoint (server-side), or add caching/throttling to avoid excessive polling.
@@ -339,6 +369,8 @@ We created `docs/mvp1_scope_and_acceptance_v0_1.md` and locked the following MVP
 - Summary generation is **viewer-scoped** and must be built only from events visible to that viewer (VisibilityRouter remains SSOT).
 - On summarizer failure/unavailability, the system must degrade safely and continue using short-term context (recent visible events) without leaks.
 - Incremental summarization strategy (using `from_event_id` / `to_event_id` to summarize only new events) is deferred; MVP1 may summarize a bounded tail (N events) each time.
+- MVP1.5 facts kind (namespace/versioning) is stored but not surfaced as a first-class selection in ContextPacket/agent behavior yet.
+  For now, ContextBuilder always loads FactsStore.DEFAULT_KIND (fact_v1). Supporting multiple fact kinds (e.g., facts_world_v1, facts_social_v1) and/or switching kinds via retrieval policy is deferred until we have a clear need.
 
 ## Updating this document
 Whenever we say “ok for MVP0, but later we must change X”, add a bullet here under the relevant section.

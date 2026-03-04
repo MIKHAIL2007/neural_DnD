@@ -13,6 +13,15 @@ data class ContextEvent(
 )
 
 @Serializable
+data class ContextFact(
+    val factKey: String,
+    val factText: String,
+    val sourceEventId: Long? = null,
+    val confidence: Double? = null,
+    val updatedAt: String,
+)
+
+@Serializable
 data class ContextPacket(
     val sessionId: String,
     val sceneId: String,
@@ -30,6 +39,9 @@ data class ContextPacket(
 
     // viewer-scoped mid-term scene summary, if present
     val midSummary: String? = null,
+
+    // viewer-scoped long-term facts, if present
+    val facts: List<ContextFact> = emptyList(),
 
     // short instruction string to enforce output format and rules
     val outputContract: String

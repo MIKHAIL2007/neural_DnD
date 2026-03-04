@@ -34,3 +34,58 @@ class SummaryGenerationResponse(BaseModel):
     content: str = Field(min_length=1)
     fromEventId: int | None = None
     toEventId: int | None = None
+
+
+class FactLlmRetrieveCandidate(BaseModel):
+    factKey: str
+    factText: str
+    sourceEventId: int
+    confidence: float | None = None
+    tags: list[str] = Field(default_factory=list)
+
+
+class FactLlmRetrieveRequest(BaseModel):
+    viewer: str
+    query: str
+    candidates: list[FactLlmRetrieveCandidate] = Field(default_factory=list)
+    visible_events_tail: list[str] = Field(default_factory=list)
+    limit: int = Field(ge=1)
+
+
+class FactLlmRetrieveSelected(BaseModel):
+    factKey: str
+    citedEventId: int
+    score: float = Field(ge=0, le=1)
+    why: str
+
+
+class FactLlmRetrieveResponse(BaseModel):
+    selected: list[FactLlmRetrieveSelected] = Field(default_factory=list)
+
+
+class FactGenerateExistingFact(BaseModel):
+    factKey: str
+    factText: str
+    sourceEventId: int | None = None
+    confidence: float | None = None
+    tags: list[str] = Field(default_factory=list)
+
+
+class FactGenerateRequest(BaseModel):
+    viewer: str
+    scene_brief: str
+    visible_events_tail: list[str] = Field(default_factory=list)
+    existing_facts: list[FactGenerateExistingFact] = Field(default_factory=list)
+    max_facts: int = Field(ge=1)
+
+
+class GeneratedFact(BaseModel):
+    factKey: str
+    factText: str
+    citedEventId: int | None = None
+    confidence: float | None = None
+    tags: list[str] = Field(default_factory=list)
+
+
+class FactGenerateResponse(BaseModel):
+    facts: list[GeneratedFact] = Field(default_factory=list)

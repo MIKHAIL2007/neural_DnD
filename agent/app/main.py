@@ -5,8 +5,22 @@ from fastapi import FastAPI
 from fastapi import HTTPException
 
 from .config import SETTINGS
-from .llm_client import generate_agent_response, generate_summary_response
-from .models import AgentResponse, HealthResponse, SummaryGenerateRequest, SummaryGenerationResponse
+from .llm_client import (
+    generate_agent_response,
+    generate_fact_generation_response,
+    generate_fact_retrieval_response,
+    generate_summary_response,
+)
+from .models import (
+    AgentResponse,
+    FactGenerateRequest,
+    FactGenerateResponse,
+    FactLlmRetrieveRequest,
+    FactLlmRetrieveResponse,
+    HealthResponse,
+    SummaryGenerateRequest,
+    SummaryGenerationResponse,
+)
 
 
 if SETTINGS.llm_debug_log:
@@ -55,3 +69,29 @@ def summarize(payload: SummaryGenerateRequest) -> SummaryGenerationResponse:
         if SETTINGS.llm_debug_log:
             logger.exception("summary llm request failed")
         raise HTTPException(status_code=502, detail="summary llm request failed") from exc
+
+
+@app.post("/agent/facts/retrieve", response_model=FactLlmRetrieveResponse)
+def retrieve_facts(payload: FactLlmRetrieveRequest) -> FactLlmRetrieveResponse:
+    try:
+        raw_response = generate_fact_retrieval_response(_model_dump(payload))
+        if hasattr(FactLlmRetrieveResponse, "model_validate"):
+            return FactLlmRetrieveResponse.model_validate(raw_response)
+        return FactLlmRetrieveResponse.parse_obj(raw_response)
+    except Exception as exc:
+        if SETTINGS.llm_debug_log:
+            logger.exception("facts retrieval llm request failed")
+        raise HTTPException(status_code=502, detail="facts retrieval llm request failed") from exc
+
+
+@app.post("/agent/facts/generate", response_model=FactGenerateResponse)
+def generate_facts(payload: FactGenerateRequest) -> FactGenerateResponse:
+    try:
+        raw_response = generate_fact_generation_response(_model_dump(payload))
+        if hasattr(FactGenerateResponse, "model_validate"):
+            return FactGenerateResponse.model_validate(raw_response)
+        return FactGenerateResponse.parse_obj(raw_response)
+    except Exception as exc:
+        if SETTINGS.llm_debug_log:
+            logger.exception("facts generation llm request failed")
+        raise HTTPException(status_code=502, detail="facts generation llm request failed") from exc

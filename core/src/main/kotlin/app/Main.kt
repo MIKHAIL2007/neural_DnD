@@ -5,6 +5,12 @@ import app.model.AgentInvokeRequest
 import app.model.CreateSceneRequest
 import app.model.CreateSceneResponse
 import app.model.EventsResponse
+import app.model.FactGenerateRequest
+import app.model.FactLlmRetrieveRequest
+import app.model.FactLlmRetrieveResponse
+import app.model.FactRetrieveResponse
+import app.model.FactResponse
+import app.model.FactWriteRequest
 import app.model.MoveCharacterRequest
 import app.model.MoveCharacterResponse
 import app.model.PublishInboxResponse
@@ -25,6 +31,12 @@ import app.store.CharacterNotFoundException
 import app.store.CharacterSceneMismatchException
 import app.store.CharacterStore
 import app.store.EventStore
+import app.store.FactsStore
+import app.store.FactsRetrievalService
+import app.store.FactsLlmRetrievalService
+import app.store.FactsLlmRetrievalValidationError
+import app.store.FactsGenerationService
+import app.store.FactsGenerationValidationError
 import app.store.InboxStore
 import app.store.SceneStore
 import app.store.SceneNotFoundException
@@ -222,6 +234,325 @@ fun main() {
                     ),
                 )
             }
+            get("/scenes/{sceneId}/facts") {
+                val sceneId = call.parameters["sceneId"]
+                    ?: return@get call.respondText("sceneId missing", status = HttpStatusCode.BadRequest)
+
+                if (!SceneStore.sceneExists(sceneId)) {
+                    return@get call.respondText("scene not found", status = HttpStatusCode.NotFound)
+                }
+
+                val viewer = call.request.queryParameters["viewer"]?.trim().orEmpty()
+                if (viewer.isEmpty()) {
+                    return@get call.respondText("viewer is required", status = HttpStatusCode.BadRequest)
+                }
+
+                val kindParam = call.request.queryParameters["kind"]?.trim().orEmpty()
+                val kind = if (kindParam.isEmpty()) FactsStore.DEFAULT_KIND else kindParam
+                val sessionId = SceneStore.getSessionId(sceneId)
+                    ?: return@get call.respondText("scene not found", status = HttpStatusCode.NotFound)
+
+                val limitParam = call.request.queryParameters["limit"]
+                val limit = if (limitParam == null) {
+                    200
+                } else {
+                    limitParam.toIntOrNull()
+                        ?: return@get call.respondText("invalid limit", status = HttpStatusCode.BadRequest)
+                }
+                if (limit <= 0) {
+                    return@get call.respondText("limit must be positive", status = HttpStatusCode.BadRequest)
+                }
+
+                val facts = FactsStore.list(
+                    sessionId = sessionId,
+                    viewerKey = viewer,
+                    kind = kind,
+                    limit = limit,
+                ).map { fact ->
+                    FactResponse(
+                        sceneId = fact.sceneId,
+                        viewer = fact.viewerKey,
+                        kind = fact.kind,
+                        factKey = fact.factKey,
+                        factText = fact.factText,
+                        sourceEventId = fact.sourceEventId,
+                        confidence = fact.confidence,
+                        tags = fact.tags,
+                        updatedAt = fact.updatedAt,
+                    )
+                }
+
+                call.respond(facts)
+            }
+            get("/scenes/{sceneId}/facts/retrieve") {
+                val sceneId = call.parameters["sceneId"]
+                    ?: return@get call.respondText("sceneId missing", status = HttpStatusCode.BadRequest)
+
+                if (!SceneStore.sceneExists(sceneId)) {
+                    return@get call.respondText("scene not found", status = HttpStatusCode.NotFound)
+                }
+
+                val viewer = call.request.queryParameters["viewer"]?.trim().orEmpty()
+                if (viewer.isEmpty()) {
+                    return@get call.respondText("viewer is required", status = HttpStatusCode.BadRequest)
+                }
+
+                val query = call.request.queryParameters["q"]?.trim().orEmpty()
+                if (query.isEmpty()) {
+                    return@get call.respondText("q is required", status = HttpStatusCode.BadRequest)
+                }
+
+                val kindParam = call.request.queryParameters["kind"]?.trim().orEmpty()
+                val kind = if (kindParam.isEmpty()) FactsStore.DEFAULT_KIND else kindParam
+                val sessionId = SceneStore.getSessionId(sceneId)
+                    ?: return@get call.respondText("scene not found", status = HttpStatusCode.NotFound)
+
+                val limitParam = call.request.queryParameters["limit"]
+                val limit = if (limitParam == null) {
+                    20
+                } else {
+                    limitParam.toIntOrNull()
+                        ?: return@get call.respondText("invalid limit", status = HttpStatusCode.BadRequest)
+                }
+                if (limit <= 0) {
+                    return@get call.respondText("limit must be positive", status = HttpStatusCode.BadRequest)
+                }
+                if (limit > 50) {
+                    return@get call.respondText("limit must be at most 50", status = HttpStatusCode.BadRequest)
+                }
+
+                val tags = call.request.queryParameters["tags"]
+                    ?.split(",")
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.toSet()
+                    .orEmpty()
+
+                val results = FactsRetrievalService.retrieve(
+                    sessionId = sessionId,
+                    viewerKey = viewer,
+                    q = query,
+                    kind = kind,
+                    limit = limit,
+                    tags = tags,
+                ).map { result ->
+                    FactRetrieveResponse(
+                        factKey = result.fact.factKey,
+                        factText = result.fact.factText,
+                        sourceEventId = result.fact.sourceEventId,
+                        confidence = result.fact.confidence,
+                        updatedAt = result.fact.updatedAt,
+                        score = result.score,
+                        match = result.matchedTokens,
+                    )
+                }
+
+                call.respond(results)
+            }
+            post("/scenes/{sceneId}/facts/retrieve_llm") {
+                val sceneId = call.parameters["sceneId"]
+                    ?: return@post call.respondText("sceneId missing", status = HttpStatusCode.BadRequest)
+
+                if (!SceneStore.sceneExists(sceneId)) {
+                    return@post call.respondText("scene not found", status = HttpStatusCode.NotFound)
+                }
+
+                val req = call.receive<FactLlmRetrieveRequest>()
+                val viewerParam = req.viewer.trim()
+                if (viewerParam.isEmpty()) {
+                    return@post call.respondText("viewer is required", status = HttpStatusCode.BadRequest)
+                }
+
+                val viewer = when {
+                    viewerParam == "dm" -> Viewer.DM
+                    viewerParam.startsWith("character:") -> {
+                        val targetCharacterId = viewerParam.removePrefix("character:").trim()
+                        if (targetCharacterId.isEmpty()) {
+                            return@post call.respondText("invalid viewer", status = HttpStatusCode.BadRequest)
+                        }
+                        try {
+                            CharacterStore.requireCharacterInScene(
+                                characterId = targetCharacterId,
+                                sceneId = sceneId,
+                            )
+                        } catch (e: CharacterNotFoundException) {
+                            return@post call.respondText(e.message ?: "character not found", status = HttpStatusCode.NotFound)
+                        } catch (e: CharacterSceneMismatchException) {
+                            return@post call.respondText(
+                                e.message ?: "character does not belong to scene",
+                                status = HttpStatusCode.Conflict,
+                            )
+                        }
+                        Viewer.Character(targetCharacterId)
+                    }
+
+                    else -> return@post call.respondText("invalid viewer", status = HttpStatusCode.BadRequest)
+                }
+
+                val query = req.q.trim()
+                if (query.isEmpty()) {
+                    return@post call.respondText("q is required", status = HttpStatusCode.BadRequest)
+                }
+
+                val kindParam = req.kind?.trim().orEmpty()
+                val kind = if (kindParam.isEmpty()) FactsStore.DEFAULT_KIND else kindParam
+                val sessionId = SceneStore.getSessionId(sceneId)
+                    ?: return@post call.respondText("scene not found", status = HttpStatusCode.NotFound)
+
+                val limit = req.limit ?: FactsLlmRetrievalService.DEFAULT_LIMIT
+                if (limit <= 0 || limit > 50) {
+                    return@post call.respondText("limit must be in 1..50", status = HttpStatusCode.BadRequest)
+                }
+
+                val maxCandidates = req.maxCandidates ?: FactsLlmRetrievalService.DEFAULT_MAX_CANDIDATES
+                if (maxCandidates <= 0 || maxCandidates > 500) {
+                    return@post call.respondText("maxCandidates must be in 1..500", status = HttpStatusCode.BadRequest)
+                }
+
+                val maxEvents = req.maxEvents ?: FactsLlmRetrievalService.DEFAULT_MAX_EVENTS
+                if (maxEvents <= 0 || maxEvents > 200) {
+                    return@post call.respondText("maxEvents must be in 1..200", status = HttpStatusCode.BadRequest)
+                }
+
+                val prepared = FactsLlmRetrievalService.buildRequest(
+                    sessionId = sessionId,
+                    sceneId = sceneId,
+                    viewer = viewer,
+                    q = query,
+                    kind = kind,
+                    limit = limit,
+                    maxCandidates = maxCandidates,
+                    maxEvents = maxEvents,
+                )
+                if (prepared.agentRequest.candidates.isEmpty()) {
+                    return@post call.respond(emptyList<FactLlmRetrieveResponse>())
+                }
+
+                val llmResponse = try {
+                    AgentClient.retrieveFacts(prepared.agentRequest)
+                } catch (e: Exception) {
+                    call.application.environment.log.warn("facts llm retrieval unavailable: agent call failed", e)
+                    return@post call.respondText("facts llm retrieval unavailable", status = HttpStatusCode.BadGateway)
+                }
+
+                val response = try {
+                    FactsLlmRetrievalService.validateAndProject(prepared, llmResponse)
+                } catch (e: FactsLlmRetrievalValidationError) {
+                    call.application.environment.log.warn("facts llm retrieval unavailable: invalid llm response: ${e.message}")
+                    return@post call.respondText("facts llm retrieval unavailable", status = HttpStatusCode.BadGateway)
+                }
+
+                call.respond(response)
+            }
+            post("/scenes/{sceneId}/facts/generate") {
+                val sceneId = call.parameters["sceneId"]
+                    ?: return@post call.respondText("sceneId missing", status = HttpStatusCode.BadRequest)
+
+                if (!SceneStore.sceneExists(sceneId)) {
+                    return@post call.respondText("scene not found", status = HttpStatusCode.NotFound)
+                }
+
+                val req = call.receive<FactGenerateRequest>()
+                val viewerParam = req.viewer.trim()
+                if (viewerParam.isEmpty()) {
+                    return@post call.respondText("viewer is required", status = HttpStatusCode.BadRequest)
+                }
+
+                val viewer = when {
+                    viewerParam == "dm" -> Viewer.DM
+                    viewerParam.startsWith("character:") -> {
+                        val targetCharacterId = viewerParam.removePrefix("character:").trim()
+                        if (targetCharacterId.isEmpty()) {
+                            return@post call.respondText("invalid viewer", status = HttpStatusCode.BadRequest)
+                        }
+                        try {
+                            CharacterStore.requireCharacterInScene(
+                                characterId = targetCharacterId,
+                                sceneId = sceneId,
+                            )
+                        } catch (e: CharacterNotFoundException) {
+                            return@post call.respondText(e.message ?: "character not found", status = HttpStatusCode.NotFound)
+                        } catch (e: CharacterSceneMismatchException) {
+                            return@post call.respondText(
+                                e.message ?: "character does not belong to scene",
+                                status = HttpStatusCode.Conflict,
+                            )
+                        }
+                        Viewer.Character(targetCharacterId)
+                    }
+
+                    else -> return@post call.respondText("invalid viewer", status = HttpStatusCode.BadRequest)
+                }
+
+                val kindParam = req.kind?.trim().orEmpty()
+                val kind = if (kindParam.isEmpty()) FactsStore.DEFAULT_KIND else kindParam
+                val sessionId = SceneStore.getSessionId(sceneId)
+                    ?: return@post call.respondText("scene not found", status = HttpStatusCode.NotFound)
+
+                val maxEvents = req.maxEvents ?: FactsGenerationService.DEFAULT_MAX_EVENTS
+                if (maxEvents <= 0 || maxEvents > 200) {
+                    return@post call.respondText("maxEvents must be in 1..200", status = HttpStatusCode.BadRequest)
+                }
+
+                val maxFacts = req.maxFacts ?: FactsGenerationService.DEFAULT_MAX_FACTS
+                if (maxFacts <= 0 || maxFacts > 50) {
+                    return@post call.respondText("maxFacts must be in 1..50", status = HttpStatusCode.BadRequest)
+                }
+
+                val prepared = FactsGenerationService.buildRequest(
+                    sessionId = sessionId,
+                    sceneId = sceneId,
+                    viewer = viewer,
+                    kind = kind,
+                    maxEvents = maxEvents,
+                    maxFacts = maxFacts,
+                )
+                if (prepared.visibleEventIds.isEmpty()) {
+                    return@post call.respond(emptyList<FactResponse>())
+                }
+
+                val generated = try {
+                    AgentClient.generateFacts(prepared.agentRequest)
+                } catch (e: Exception) {
+                    call.application.environment.log.warn("facts llm generation unavailable: agent call failed", e)
+                    return@post call.respondText("facts llm generation unavailable", status = HttpStatusCode.BadGateway)
+                }
+
+                val validated = try {
+                    FactsGenerationService.validateGeneratedFacts(prepared, generated)
+                } catch (e: FactsGenerationValidationError) {
+                    call.application.environment.log.warn("facts llm generation unavailable: invalid llm response: ${e.message}")
+                    return@post call.respondText("facts llm generation unavailable", status = HttpStatusCode.BadGateway)
+                }
+
+                val saved = validated.map { fact ->
+                    FactsStore.upsert(
+                        sessionId = sessionId,
+                        sceneId = sceneId,
+                        viewerKey = prepared.viewerKey,
+                        kind = prepared.kind,
+                        factKey = fact.factKey,
+                        factText = fact.factText,
+                        sourceEventId = fact.citedEventId,
+                        confidence = fact.confidence,
+                        tags = fact.tags,
+                    )
+                }.map { fact ->
+                    FactResponse(
+                        sceneId = fact.sceneId,
+                        viewer = fact.viewerKey,
+                        kind = fact.kind,
+                        factKey = fact.factKey,
+                        factText = fact.factText,
+                        sourceEventId = fact.sourceEventId,
+                        confidence = fact.confidence,
+                        tags = fact.tags,
+                        updatedAt = fact.updatedAt,
+                    )
+                }
+
+                call.respond(saved)
+            }
             post("/scenes/{sceneId}/summaries") {
                 val sceneId = call.parameters["sceneId"]
                     ?: return@post call.respondText("sceneId missing", status = HttpStatusCode.BadRequest)
@@ -262,6 +593,61 @@ fun main() {
                         fromEventId = summary.fromEventId,
                         toEventId = summary.toEventId,
                         updatedAt = summary.updatedAt,
+                    ),
+                )
+            }
+            post("/scenes/{sceneId}/facts") {
+                val sceneId = call.parameters["sceneId"]
+                    ?: return@post call.respondText("sceneId missing", status = HttpStatusCode.BadRequest)
+
+                if (!SceneStore.sceneExists(sceneId)) {
+                    return@post call.respondText("scene not found", status = HttpStatusCode.NotFound)
+                }
+
+                val req = call.receive<FactWriteRequest>()
+                val viewer = req.viewer.trim()
+                if (viewer.isEmpty()) {
+                    return@post call.respondText("viewer is required", status = HttpStatusCode.BadRequest)
+                }
+
+                val factKey = req.factKey.trim()
+                if (factKey.isEmpty()) {
+                    return@post call.respondText("factKey is required", status = HttpStatusCode.BadRequest)
+                }
+
+                val factText = req.factText.trim()
+                if (factText.isEmpty()) {
+                    return@post call.respondText("factText is required", status = HttpStatusCode.BadRequest)
+                }
+
+                val kindParam = req.kind?.trim().orEmpty()
+                val kind = if (kindParam.isEmpty()) FactsStore.DEFAULT_KIND else kindParam
+                val sessionId = SceneStore.getSessionId(sceneId)
+                    ?: return@post call.respondText("scene not found", status = HttpStatusCode.NotFound)
+
+                val fact = FactsStore.upsert(
+                    sessionId = sessionId,
+                    sceneId = sceneId,
+                    viewerKey = viewer,
+                    kind = kind,
+                    factKey = factKey,
+                    factText = factText,
+                    sourceEventId = req.sourceEventId,
+                    confidence = req.confidence,
+                    tags = req.tags.orEmpty(),
+                )
+
+                call.respond(
+                    FactResponse(
+                        sceneId = fact.sceneId,
+                        viewer = fact.viewerKey,
+                        kind = fact.kind,
+                        factKey = fact.factKey,
+                        factText = fact.factText,
+                        sourceEventId = fact.sourceEventId,
+                        confidence = fact.confidence,
+                        tags = fact.tags,
+                        updatedAt = fact.updatedAt,
                     ),
                 )
             }

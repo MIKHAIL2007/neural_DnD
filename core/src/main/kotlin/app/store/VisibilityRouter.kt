@@ -12,15 +12,34 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 
 object VisibilityRouter {
+    fun isEventVisible(
+        viewer: Viewer,
+        sceneId: String,
+        event: Event,
+    ): Boolean {
+        if (event.sceneId != sceneId) {
+            return false
+        }
+
+        if (viewer !is Viewer.Character) {
+            return true
+        }
+
+        val viewerSceneId = CharacterStore.getCharacter(viewer.characterId)?.sceneId
+        return when (event.visibility) {
+            "scene:$sceneId" -> true
+            "character:${viewer.characterId}" -> true
+            "party" -> viewerSceneId != null && viewerSceneId == sceneId
+            else -> false
+        }
+    }
+
     fun listVisibleEvents(
         viewer: Viewer,
         sceneId: String,
         sinceEventId: Long? = null,
         limit: Int = 200,
     ): List<Event> {
-        val viewerSceneId = (viewer as? Viewer.Character)
-            ?.let { characterViewer -> CharacterStore.getCharacter(characterViewer.characterId)?.sceneId }
-
         val events = transaction {
             val query = EventsTable
                 .selectAll()
@@ -56,12 +75,6 @@ object VisibilityRouter {
                 }
         }
 
-        if (viewer !is Viewer.Character) {
-            return events
-        }
-
-        return events.filter { event ->
-            event.visibility != "party" || (viewerSceneId != null && viewerSceneId == event.sceneId)
-        }
+        return events.filter { event -> isEventVisible(viewer, sceneId, event) }
     }
 }
