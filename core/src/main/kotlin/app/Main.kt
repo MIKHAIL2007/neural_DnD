@@ -2,6 +2,7 @@ package app
 
 import app.agents.AgentClient
 import app.model.AgentInvokeRequest
+import app.model.CarryMemoryGenerateRequest
 import app.model.CarryMemoryResponse
 import app.model.CarryMemoryWriteRequest
 import app.model.CreateSceneRequest
@@ -30,6 +31,8 @@ import app.model.Viewer
 import app.store.ContextBuilder
 import app.store.CannotMoveAcrossSessionsException
 import app.store.CarryMemoryStore
+import app.store.CarryMemoryGenerationService
+import app.store.CarryMemoryGenerationValidationError
 import app.store.CarryMemoryValidationService
 import app.store.CharacterNotFoundException
 import app.store.CharacterHasNoSceneException
@@ -247,6 +250,90 @@ fun main() {
                     content = content,
                     fromEventId = req.fromEventId,
                     toEventId = req.toEventId,
+                )
+
+                call.respond(
+                    CarryMemoryResponse(
+                        sessionId = carryMemory.sessionId,
+                        characterId = carryMemory.characterId,
+                        originSceneId = carryMemory.originSceneId,
+                        content = carryMemory.content,
+                        fromEventId = carryMemory.fromEventId,
+                        toEventId = carryMemory.toEventId,
+                        updatedAt = carryMemory.updatedAt,
+                    ),
+                )
+            }
+            post("/scenes/{sceneId}/characters/{characterId}/carry_memory/generate") {
+                val sceneId = call.parameters["sceneId"]
+                    ?: return@post call.respondText("sceneId missing", status = HttpStatusCode.BadRequest)
+                val characterId = call.parameters["characterId"]
+                    ?: return@post call.respondText("characterId missing", status = HttpStatusCode.BadRequest)
+
+                if (!SceneStore.sceneExists(sceneId)) {
+                    return@post call.respondText("scene not found", status = HttpStatusCode.NotFound)
+                }
+
+                try {
+                    CharacterStore.requireCharacterInScene(
+                        characterId = characterId,
+                        sceneId = sceneId,
+                    )
+                } catch (e: CharacterNotFoundException) {
+                    return@post call.respondText(e.message ?: "character not found", status = HttpStatusCode.NotFound)
+                } catch (e: CharacterSceneMismatchException) {
+                    return@post call.respondText(
+                        e.message ?: "character does not belong to scene",
+                        status = HttpStatusCode.Conflict,
+                    )
+                }
+
+                val sessionId = SceneStore.getSessionId(sceneId)
+                    ?: return@post call.respondText("scene not found", status = HttpStatusCode.NotFound)
+
+                val req = call.receive<CarryMemoryGenerateRequest>()
+                val maxEvents = req.maxEvents ?: CarryMemoryGenerationService.DEFAULT_MAX_EVENTS
+                if (maxEvents <= 0 || maxEvents > 200) {
+                    return@post call.respondText("maxEvents must be in 1..200", status = HttpStatusCode.BadRequest)
+                }
+
+                val maxBullets = req.maxBullets ?: CarryMemoryGenerationService.DEFAULT_MAX_BULLETS
+                if (maxBullets < 4 || maxBullets > 12) {
+                    return@post call.respondText("maxBullets must be in 4..12", status = HttpStatusCode.BadRequest)
+                }
+
+                val prepared = CarryMemoryGenerationService.buildRequest(
+                    sceneId = sceneId,
+                    sessionId = sessionId,
+                    viewer = Viewer.Character(characterId),
+                    maxEvents = maxEvents,
+                    maxBullets = maxBullets,
+                )
+                if (prepared.agentRequest.visibleEventsTail.isEmpty()) {
+                    return@post call.respond(HttpStatusCode.NoContent)
+                }
+
+                val generated = try {
+                    AgentClient.generateCarryMemory(prepared.agentRequest)
+                } catch (e: Exception) {
+                    call.application.environment.log.warn("carry memory llm generation unavailable: agent call failed", e)
+                    return@post call.respondText("carry memory llm generation unavailable", status = HttpStatusCode.BadGateway)
+                }
+
+                val content = try {
+                    CarryMemoryGenerationService.validate(prepared, generated)
+                } catch (e: CarryMemoryGenerationValidationError) {
+                    call.application.environment.log.warn("carry memory llm generation unavailable: invalid llm response: ${e.message}")
+                    return@post call.respondText("carry memory llm generation unavailable", status = HttpStatusCode.BadGateway)
+                }
+
+                val carryMemory = CarryMemoryStore.upsert(
+                    sessionId = sessionId,
+                    characterId = characterId,
+                    originSceneId = sceneId,
+                    content = content,
+                    fromEventId = prepared.fromEventId,
+                    toEventId = prepared.toEventId,
                 )
 
                 call.respond(

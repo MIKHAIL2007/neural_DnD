@@ -102,6 +102,17 @@ FACT_GENERATION_RESPONSE_JSON_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
+CARRY_MEMORY_RESPONSE_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "content": {"type": "string"},
+        "fromEventId": {"type": ["integer", "null"]},
+        "toEventId": {"type": ["integer", "null"]},
+    },
+    "required": ["content", "fromEventId", "toEventId"],
+    "additionalProperties": False,
+}
+
 
 class LlmRequestError(RuntimeError):
     """Raised when the OpenAI request fails or returns invalid output."""
@@ -595,6 +606,87 @@ def _build_fact_generation_messages(payload: dict[str, Any]) -> list[dict[str, A
     ]
 
 
+
+
+def _carry_memory_has_previous(payload: dict[str, Any]) -> bool:
+    return bool(_to_compact_text(payload.get("previous_carry_memory")).strip())
+
+
+def _carry_memory_visible_event_count(payload: dict[str, Any]) -> int:
+    events = payload.get("visible_events_tail")
+    if not isinstance(events, list):
+        return 0
+    return sum(1 for event in events if _to_compact_text(event).strip())
+
+
+def _carry_memory_line_bounds(payload: dict[str, Any]) -> tuple[bool, int, int]:
+    raw_max_bullets = payload.get("max_bullets")
+    max_bullets = raw_max_bullets if isinstance(raw_max_bullets, int) and not isinstance(raw_max_bullets, bool) else 0
+    allow_short = (not _carry_memory_has_previous(payload)) and (_carry_memory_visible_event_count(payload) <= 1)
+    if allow_short:
+        max_short = min(4, max_bullets) if max_bullets > 0 else 4
+        min_short = min(2, max_short)
+        return True, min_short, max_short
+    return False, 4, max_bullets
+
+
+def _build_carry_memory_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    viewer = _to_compact_text(payload.get("viewer")) or "unknown"
+    scene_brief = _to_compact_text(payload.get("scene_brief")) or "No scene brief"
+    previous_carry_memory = _to_compact_text(payload.get("previous_carry_memory"))
+    raw_max_bullets = payload.get("max_bullets")
+    max_bullets = raw_max_bullets if isinstance(raw_max_bullets, int) and not isinstance(raw_max_bullets, bool) else 0
+    allow_short, min_lines, max_lines = _carry_memory_line_bounds(payload)
+
+    raw_visible_events = payload.get("visible_events_tail")
+    visible_events = [event for event in raw_visible_events if isinstance(event, str)] if isinstance(raw_visible_events, list) else []
+    if visible_events:
+        events_block = "\n".join(f"- {_truncate(event, 320)}" for event in visible_events)
+    else:
+        events_block = "- (no visible events provided)"
+
+    if allow_short:
+        length_rule = (
+            f"- Because previous_carry_memory is empty and the visible context is sparse, content may be shorter: {min_lines}-{max_lines} bullet lines.\n"
+        )
+    else:
+        length_rule = (
+            f"- content should be {min_lines}-{max_lines} bullet lines, and must never exceed max_bullets.\n"
+        )
+
+    system_prompt = (
+        "Carry Memory Contract (MVP1.5)\n"
+        "- Generate portable recent character memory as diegetic memory only.\n"
+        "- Use ONLY scene_brief, visible_events_tail, and previous_carry_memory.\n"
+        "- Do NOT invent facts, names, motives, places, quests, or hidden information.\n"
+        "- If an NPC said X, phrase it as that NPC saying or mentioning X; do NOT restate it as an objective claim.\n"
+        "- Keep content in character-memory form, without meta commentary or tool/process language.\n"
+        f"{length_rule}"
+        "- Every line in content must start with \"- \" and lines are separated by newline characters.\n"
+        "- Return fromEventId and toEventId as null.\n"
+        "- Return ONLY strict JSON matching the schema. No markdown, no code fences, no extra text.\n"
+    )
+
+    user_prompt = (
+        f"viewer: {viewer}\n"
+        f"max_bullets: {max_bullets}\n\n"
+        f"scene_brief:\n{_truncate(scene_brief, 1500)}\n\n"
+        f"previous_carry_memory:\n{_truncate(previous_carry_memory or '(none)', 2000)}\n\n"
+        f"visible_events_tail:\n{events_block}\n"
+    )
+
+    return [
+        {
+            "role": "system",
+            "content": [{"type": "input_text", "text": system_prompt}],
+        },
+        {
+            "role": "user",
+            "content": [{"type": "input_text", "text": user_prompt}],
+        },
+    ]
+
+
 CHARACTER_SUMMARY_META_PATTERNS = (
     "viewer",
     "kind:",
@@ -685,6 +777,20 @@ def _validate_summary_payload(summary_payload: dict[str, Any], request_payload: 
     return summary_payload
 
 
+
+
+CARRY_MEMORY_META_PATTERNS = (
+    "viewer",
+    "eventid",
+    "event id",
+    "visible_events_tail",
+    "prompt",
+    "instruction",
+    "scene_id",
+    "merge",
+    "previous carry",
+    "previous_carry_memory",
+)
 CHARACTER_FACT_RETRIEVAL_WHY_META_PATTERNS = (
     "viewer",
     "candidate",
@@ -858,6 +964,35 @@ def _validate_fact_generation_payload(
         filtered_facts.append(item)
 
     response_payload["facts"] = filtered_facts
+    return response_payload
+
+
+
+
+def _validate_carry_memory_payload(
+    response_payload: dict[str, Any],
+    request_payload: dict[str, Any],
+) -> dict[str, Any]:
+    content = response_payload.get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise LlmRequestError("carry memory format invalid")
+
+    lines = [line.strip() for line in content.splitlines() if line.strip()]
+    if not lines:
+        raise LlmRequestError("carry memory format invalid")
+    if any(not line.startswith("- ") for line in lines):
+        raise LlmRequestError("carry memory format invalid")
+
+    raw_max_bullets = request_payload.get("max_bullets")
+    max_bullets = raw_max_bullets if isinstance(raw_max_bullets, int) and not isinstance(raw_max_bullets, bool) else 0
+    allow_short, min_lines, max_lines = _carry_memory_line_bounds(request_payload)
+    if max_bullets <= 0 or len(lines) < min_lines or len(lines) > max_lines:
+        raise LlmRequestError("carry memory format invalid")
+
+    lowered = content.lower()
+    if any(pattern in lowered for pattern in CARRY_MEMORY_META_PATTERNS):
+        raise LlmRequestError("carry memory format invalid")
+
     return response_payload
 
 
@@ -1172,6 +1307,38 @@ def generate_fact_generation_response(payload: dict[str, Any]) -> dict[str, Any]
     if not isinstance(parsed, dict):
         raise LlmRequestError("llm facts generation must be a JSON object")
     return _validate_fact_generation_payload(parsed, payload)
+
+
+
+
+def generate_carry_memory_response(payload: dict[str, Any]) -> dict[str, Any]:
+    provider = SETTINGS.llm_provider
+    has_openai_key = bool(SETTINGS.openai_api_key)
+
+    if provider != "openai" or not has_openai_key:
+        raise LlmRequestError("carry memory llm provider unavailable")
+
+    messages = _build_carry_memory_messages(payload)
+    response_json = _post_openai_responses_with_schema(
+        messages,
+        schema_name="CarryMemory",
+        schema=CARRY_MEMORY_RESPONSE_JSON_SCHEMA,
+    )
+
+    parsed_object = _extract_output_object(response_json)
+    if parsed_object is not None:
+        if not isinstance(parsed_object, dict):
+            raise LlmRequestError("llm carry memory parsed output must be a JSON object")
+        return _validate_carry_memory_payload(parsed_object, payload)
+
+    output_text = _extract_output_text(response_json)
+    parsed = _parse_json_object_from_string(output_text)
+    if parsed is None:
+        raise LlmRequestError("llm response is not valid carry memory JSON")
+
+    if not isinstance(parsed, dict):
+        raise LlmRequestError("llm carry memory must be a JSON object")
+    return _validate_carry_memory_payload(parsed, payload)
 
 
 def generate_agent_response(payload: dict[str, Any]) -> dict[str, Any]:

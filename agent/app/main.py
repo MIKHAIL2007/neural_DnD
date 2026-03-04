@@ -7,12 +7,15 @@ from fastapi import HTTPException
 from .config import SETTINGS
 from .llm_client import (
     generate_agent_response,
+    generate_carry_memory_response,
     generate_fact_generation_response,
     generate_fact_retrieval_response,
     generate_summary_response,
 )
 from .models import (
     AgentResponse,
+    CarryMemoryGenerateRequest,
+    CarryMemoryGenerateResponse,
     FactGenerateRequest,
     FactGenerateResponse,
     FactLlmRetrieveRequest,
@@ -95,3 +98,16 @@ def generate_facts(payload: FactGenerateRequest) -> FactGenerateResponse:
         if SETTINGS.llm_debug_log:
             logger.exception("facts generation llm request failed")
         raise HTTPException(status_code=502, detail="facts generation llm request failed") from exc
+
+
+@app.post("/agent/carry_memory/generate", response_model=CarryMemoryGenerateResponse)
+def generate_carry_memory(payload: CarryMemoryGenerateRequest) -> CarryMemoryGenerateResponse:
+    try:
+        raw_response = generate_carry_memory_response(_model_dump(payload))
+        if hasattr(CarryMemoryGenerateResponse, "model_validate"):
+            return CarryMemoryGenerateResponse.model_validate(raw_response)
+        return CarryMemoryGenerateResponse.parse_obj(raw_response)
+    except Exception as exc:
+        if SETTINGS.llm_debug_log:
+            logger.exception("carry memory llm request failed")
+        raise HTTPException(status_code=502, detail="carry memory llm request failed") from exc

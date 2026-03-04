@@ -89,3 +89,17 @@ class GeneratedFact(BaseModel):
 
 class FactGenerateResponse(BaseModel):
     facts: list[GeneratedFact] = Field(default_factory=list)
+
+
+class CarryMemoryGenerateRequest(BaseModel):
+    viewer: str
+    scene_brief: str
+    visible_events_tail: list[str] = Field(default_factory=list)
+    previous_carry_memory: str | None = None
+    max_bullets: int = Field(ge=4)
+
+
+class CarryMemoryGenerateResponse(BaseModel):
+    content: str = Field(min_length=1)
+    fromEventId: int | None = None
+    toEventId: int | None = None

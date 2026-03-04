@@ -1,5 +1,7 @@
 package app.agents
 
+import app.model.AgentCarryMemoryRequest
+import app.model.AgentCarryMemoryResponse
 import app.model.AgentFactGenerateRequest
 import app.model.AgentFactGenerateResponse
 import app.model.AgentFactRetrieveRequest
@@ -59,6 +61,13 @@ object AgentClient {
 
     suspend fun generateFacts(request: AgentFactGenerateRequest): AgentFactGenerateResponse {
         return httpClient.post("$baseUrl/agent/facts/generate") {
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }.body()
+    }
+
+    suspend fun generateCarryMemory(request: AgentCarryMemoryRequest): AgentCarryMemoryResponse {
+        return httpClient.post("$baseUrl/agent/carry_memory/generate") {
             contentType(ContentType.Application.Json)
             setBody(request)
         }.body()

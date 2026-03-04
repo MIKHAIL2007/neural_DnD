@@ -21,3 +21,9 @@ data class CarryMemoryWriteRequest(
     val fromEventId: Long? = null,
     val toEventId: Long? = null,
 )
+
+@Serializable
+data class CarryMemoryGenerateRequest(
+    val maxEvents: Int? = null,
+    val maxBullets: Int? = null,
+)

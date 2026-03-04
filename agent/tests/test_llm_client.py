@@ -28,6 +28,7 @@ sys.modules.setdefault("pydantic", pydantic_stub)
 from agent.app.llm_client import (
     LlmRequestError,
     _summary_line_bounds,
+    _validate_carry_memory_payload,
     _validate_fact_generation_payload,
     _validate_fact_retrieval_payload,
     _validate_summary_content_format,
@@ -282,6 +283,43 @@ class FactsGenerationValidatorTest(unittest.TestCase):
         }
         with self.assertRaises(LlmRequestError):
             _validate_fact_retrieval_payload(payload, self._request())
+
+
+class CarryMemoryValidatorTest(unittest.TestCase):
+    def _request(self) -> dict:
+        return {
+            "viewer": "character:pc1",
+            "scene_brief": "You are in a tavern.",
+            "visible_events_tail": ["[eventId=10] type=DM_FRAME ..."],
+            "previous_carry_memory": None,
+            "max_bullets": 8,
+        }
+
+    def test_accepts_valid_bullet_memory(self) -> None:
+        payload = {
+            "content": "- I remember the tavern around me.\n- I should keep listening.",
+            "fromEventId": None,
+            "toEventId": None,
+        }
+        self.assertEqual(payload, _validate_carry_memory_payload(payload, self._request()))
+
+    def test_rejects_meta_lines(self) -> None:
+        payload = {
+            "content": "- The prompt says the viewer saw this.\n- I should merge previous_carry_memory.",
+            "fromEventId": None,
+            "toEventId": None,
+        }
+        with self.assertRaises(LlmRequestError):
+            _validate_carry_memory_payload(payload, self._request())
+
+    def test_rejects_wrong_bullet_prefix(self) -> None:
+        payload = {
+            "content": "I remember the tavern.\n- I should keep listening.",
+            "fromEventId": None,
+            "toEventId": None,
+        }
+        with self.assertRaises(LlmRequestError):
+            _validate_carry_memory_payload(payload, self._request())
 
 
 if __name__ == "__main__":
