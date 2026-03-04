@@ -2,6 +2,8 @@ package app
 
 import app.agents.AgentClient
 import app.model.AgentInvokeRequest
+import app.model.CarryMemoryResponse
+import app.model.CarryMemoryWriteRequest
 import app.model.CreateSceneRequest
 import app.model.CreateSceneResponse
 import app.model.EventsResponse
@@ -27,8 +29,12 @@ import app.model.UpdateInboxStatusResponse
 import app.model.Viewer
 import app.store.ContextBuilder
 import app.store.CannotMoveAcrossSessionsException
+import app.store.CarryMemoryStore
+import app.store.CarryMemoryValidationService
 import app.store.CharacterNotFoundException
+import app.store.CharacterHasNoSceneException
 import app.store.CharacterSceneMismatchException
+import app.store.CharacterSessionMismatchException
 import app.store.CharacterStore
 import app.store.EventStore
 import app.store.FactsStore
@@ -38,6 +44,7 @@ import app.store.FactsLlmRetrievalValidationError
 import app.store.FactsGenerationService
 import app.store.FactsGenerationValidationError
 import app.store.InboxStore
+import app.store.OriginSceneSessionMismatchException
 import app.store.SceneStore
 import app.store.SceneNotFoundException
 import app.store.SeedService
@@ -147,6 +154,110 @@ fun main() {
                         characterId = moved.characterId,
                         fromSceneId = moved.fromSceneId,
                         toSceneId = moved.toSceneId,
+                    ),
+                )
+            }
+            get("/characters/{characterId}/carry_memory") {
+                val characterId = call.parameters["characterId"]
+                    ?: return@get call.respondText("characterId missing", status = HttpStatusCode.BadRequest)
+
+                val sessionId = call.request.queryParameters["sessionId"]?.trim().orEmpty()
+                if (sessionId.isEmpty()) {
+                    return@get call.respondText("sessionId is required", status = HttpStatusCode.BadRequest)
+                }
+
+                try {
+                    CarryMemoryValidationService.requireCharacterInSession(
+                        characterId = characterId,
+                        sessionId = sessionId,
+                    )
+                } catch (e: CharacterNotFoundException) {
+                    return@get call.respondText(e.message ?: "character not found", status = HttpStatusCode.NotFound)
+                } catch (_: CharacterHasNoSceneException) {
+                    return@get call.respondText("character has no scene", status = HttpStatusCode.Conflict)
+                } catch (_: CharacterSessionMismatchException) {
+                    return@get call.respondText("character does not belong to session", status = HttpStatusCode.Conflict)
+                }
+
+                val carryMemory = CarryMemoryStore.getLatest(
+                    characterId = characterId,
+                    sessionId = sessionId,
+                ) ?: return@get call.respondText("carry memory not found", status = HttpStatusCode.NotFound)
+
+                call.respond(
+                    CarryMemoryResponse(
+                        sessionId = carryMemory.sessionId,
+                        characterId = carryMemory.characterId,
+                        originSceneId = carryMemory.originSceneId,
+                        content = carryMemory.content,
+                        fromEventId = carryMemory.fromEventId,
+                        toEventId = carryMemory.toEventId,
+                        updatedAt = carryMemory.updatedAt,
+                    ),
+                )
+            }
+            post("/characters/{characterId}/carry_memory") {
+                val characterId = call.parameters["characterId"]
+                    ?: return@post call.respondText("characterId missing", status = HttpStatusCode.BadRequest)
+
+                val req = call.receive<CarryMemoryWriteRequest>()
+                val sessionId = req.sessionId.trim()
+                if (sessionId.isEmpty()) {
+                    return@post call.respondText("sessionId is required", status = HttpStatusCode.BadRequest)
+                }
+
+                try {
+                    CarryMemoryValidationService.requireCharacterInSession(
+                        characterId = characterId,
+                        sessionId = sessionId,
+                    )
+                } catch (e: CharacterNotFoundException) {
+                    return@post call.respondText(e.message ?: "character not found", status = HttpStatusCode.NotFound)
+                } catch (_: CharacterHasNoSceneException) {
+                    return@post call.respondText("character has no scene", status = HttpStatusCode.Conflict)
+                } catch (_: CharacterSessionMismatchException) {
+                    return@post call.respondText("character does not belong to session", status = HttpStatusCode.Conflict)
+                }
+
+                val originSceneId = req.originSceneId.trim()
+                if (originSceneId.isEmpty()) {
+                    return@post call.respondText("originSceneId is required", status = HttpStatusCode.BadRequest)
+                }
+
+                try {
+                    CarryMemoryValidationService.requireOriginSceneInSession(
+                        originSceneId = originSceneId,
+                        sessionId = sessionId,
+                    )
+                } catch (e: SceneNotFoundException) {
+                    return@post call.respondText("origin scene not found", status = HttpStatusCode.NotFound)
+                } catch (_: OriginSceneSessionMismatchException) {
+                    return@post call.respondText("originSceneId does not belong to session", status = HttpStatusCode.Conflict)
+                }
+
+                val content = req.content.trim()
+                if (content.isEmpty()) {
+                    return@post call.respondText("content is required", status = HttpStatusCode.BadRequest)
+                }
+
+                val carryMemory = CarryMemoryStore.upsert(
+                    sessionId = sessionId,
+                    characterId = characterId,
+                    originSceneId = originSceneId,
+                    content = content,
+                    fromEventId = req.fromEventId,
+                    toEventId = req.toEventId,
+                )
+
+                call.respond(
+                    CarryMemoryResponse(
+                        sessionId = carryMemory.sessionId,
+                        characterId = carryMemory.characterId,
+                        originSceneId = carryMemory.originSceneId,
+                        content = carryMemory.content,
+                        fromEventId = carryMemory.fromEventId,
+                        toEventId = carryMemory.toEventId,
+                        updatedAt = carryMemory.updatedAt,
                     ),
                 )
             }
