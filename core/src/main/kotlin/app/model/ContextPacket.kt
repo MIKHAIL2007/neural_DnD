@@ -40,6 +40,9 @@ data class ContextPacket(
     // viewer-scoped mid-term scene summary, if present
     val midSummary: String? = null,
 
+    // character-scoped portable recent memory, if present
+    val carryMemory: String? = null,
+
     // viewer-scoped long-term facts, if present
     val facts: List<ContextFact> = emptyList(),
 

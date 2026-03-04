@@ -171,6 +171,79 @@ class ContextBuilderTest {
     }
 
     @Test
+    fun buildIncludesCarryMemoryWhenPresent() {
+        Db.init()
+
+        val seeded = SeedService.seedMvp0()
+        val sessionId = seeded.sessionId
+        val sceneId = seeded.sceneId
+        val pcId = seeded.pcIds.first()
+
+        CarryMemoryStore.upsert(
+            sessionId = sessionId,
+            characterId = pcId,
+            originSceneId = sceneId,
+            content = "Carry memory text",
+            fromEventId = 1L,
+            toEventId = 2L,
+        )
+
+        val context = ContextBuilder.build(
+            sessionId = sessionId,
+            sceneId = sceneId,
+            characterId = pcId,
+            maxEvents = 200,
+            viewer = Viewer.Character(pcId),
+        )
+
+        assertEquals("Carry memory text", context.carryMemory)
+    }
+
+    @Test
+    fun buildLeavesCarryMemoryNullWhenNoCarryMemoryExists() {
+        Db.init()
+
+        val seeded = SeedService.seedMvp0()
+        val context = ContextBuilder.build(
+            sessionId = seeded.sessionId,
+            sceneId = seeded.sceneId,
+            characterId = seeded.pcIds.first(),
+            maxEvents = 200,
+        )
+
+        assertNull(context.carryMemory)
+    }
+
+    @Test
+    fun buildUsesSessionScopedCarryMemoryKeying() {
+        Db.init()
+
+        val seededA = SeedService.seedMvp0()
+        val seededB = SeedService.seedMvp0()
+        val sceneIdA = seededA.sceneId
+        val pcId = seededA.pcIds.first()
+
+        CarryMemoryStore.upsert(
+            sessionId = seededB.sessionId,
+            characterId = pcId,
+            originSceneId = seededB.sceneId,
+            content = "Wrong session carry memory",
+            fromEventId = 1L,
+            toEventId = 2L,
+        )
+
+        val context = ContextBuilder.build(
+            sessionId = seededA.sessionId,
+            sceneId = sceneIdA,
+            characterId = pcId,
+            maxEvents = 200,
+            viewer = Viewer.Character(pcId),
+        )
+
+        assertNull(context.carryMemory)
+    }
+
+    @Test
     fun buildUsesLatestVisibleDmFrameTextAsPlainSceneBrief() {
         Db.init()
 

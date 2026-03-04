@@ -33,6 +33,10 @@ object ContextBuilder {
             viewerKey = viewerKey,
             kind = SummariesStore.DEFAULT_KIND,
         )
+        val carryMemory = CarryMemoryStore.getLatest(
+            characterId = characterId,
+            sessionId = sessionId,
+        )
         val facts = FactsStore.list(
             sessionId = sessionId,
             viewerKey = viewerKey,
@@ -83,6 +87,7 @@ object ContextBuilder {
             characterBibleImmutable = validatedCharacter.bibleImmutable,
             characterBibleMutable = validatedCharacter.bibleMutable,
             midSummary = summary?.content,
+            carryMemory = carryMemory?.content,
             facts = contextFacts,
             outputContract = outputContract,
         )
