@@ -359,6 +359,42 @@ We created `docs/mvp1_scope_and_acceptance_v0_1.md` and locked the following MVP
 - Facts taxonomy is **best-effort** in MVP1 (recommended prefixes like `npc:`, `location:`, `quest:` etc.), but not strictly enforced yet.
 - In **character mode**, the agent validator may silently drop low-value “ambient” facts (e.g., quiet/crowded) instead of failing the whole response.
 
+### MVP1.5 Carry memory (portable recent memory) — assumptions / tech debt (2026-03-06)
+
+- Carry memory is stored as a single latest snapshot per `(session_id, character_id)` (upsert), not versioned history.
+- `origin_scene_id` is kept as metadata (where the latest snapshot was produced), but it is not part of the identity key.
+- Carry memory is viewer-safe by construction (character-scoped), and is intended to be portable across scenes within the same session.
+- `ContextBuilder` injects carry memory by `(session_id, character_id)` regardless of active scene, so continuity is portable.
+
+- Auto-snapshot on move is currently **best-effort fail-open**:
+  - on move `scene A -> scene B`, the system attempts to generate carry snapshot from scene A;
+  - if LLM/validation/store fails, move still succeeds and carry is not updated.
+- If snapshot request has no visible events for carry generation, snapshot is skipped (no write).
+- Current carry generation request excludes `DM_FRAME` lines from `visible_events_tail` (only non-frame events are used there; `scene_brief` still comes from last visible `DM_FRAME`).
+  - implication: scenes with only frame-like setup may produce no carry snapshot update.
+
+- Carry generation is still dev/runtime heuristic:
+  - strict format + anti-meta validation is enforced;
+  - full semantic proofness (“every carry line must be entailed by visible events”) is not yet implemented.
+  - as a result, occasional mild inference/drift may still appear and requires tighter validator/prompt tuning.
+
+### MVP1.5 Retrieval policy split — assumptions / tech debt (2026-03-06)
+
+- Lexical and LLM retrieval currently have asymmetric scene-membership behavior for `viewer=character:<id>`:
+  - lexical retrieval works from session-scoped viewer facts;
+  - LLM retrieval endpoint currently requires `character` to belong to requested `sceneId` (otherwise 409).
+- This is a temporary policy split and should be unified later (either both strict scene-membership or both portable-by-session with explicit visibility guarantees).
+
+- `sourceEventId` remains nullable in manual/dev facts upsert:
+  - lexical retrieval can return such facts;
+  - LLM retrieval ignores them (candidates require `sourceEventId != null` for medium proofness).
+- This mismatch is accepted for MVP dev workflows, but long-term should be normalized by ingestion policy (e.g., require source linkage or introduce separate “unproven/manual” lane).
+
+### Context memory assembly (MVP1) — assumptions / tech debt (2026-03-06)
+
+- Although retrieval services exist, current `ContextBuilder` still injects raw viewer-scoped facts list (bounded) rather than retrieval top-N policy output.
+- Retrieval remains a separate dev/runtime tool until context policy is upgraded to retrieval-driven selection.
+
 
 ### To revisit later (MVP1.4+ / MVP2)
 - Replace overview fan-out requests with a single aggregated endpoint (server-side), or add caching/throttling to avoid excessive polling.
