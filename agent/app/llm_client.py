@@ -659,6 +659,10 @@ def _build_carry_memory_messages(payload: dict[str, Any]) -> list[dict[str, Any]
         "- Generate portable recent character memory as diegetic memory only.\n"
         "- Use ONLY scene_brief, visible_events_tail, and previous_carry_memory.\n"
         "- Do NOT invent facts, names, motives, places, quests, or hidden information.\n"
+        "- Do NOT add ambient/world-state claims unless explicitly stated in scene_brief or visible_events_tail.\n"
+        "- Do NOT state unsupported claims about crowd/noise/smell/emptiness/lighting/safety.\n"
+        "- If uncertain inference is needed, mark it explicitly (for example: \"I suspect\", \"maybe\", \"it seems\") and tie it to explicit observed evidence.\n"
+        "- Prefer omission over speculation.\n"
         "- If an NPC said X, phrase it as that NPC saying or mentioning X; do NOT restate it as an objective claim.\n"
         "- Keep content in character-memory form, without meta commentary or tool/process language.\n"
         "- Do not mention the DM, prompt framing, or scene setup instructions.\n"
@@ -799,6 +803,24 @@ CARRY_MEMORY_META_PATTERNS = (
     "dm framed",
     "framed the scene",
     "what do you do",
+)
+CARRY_MEMORY_AMBIENT_PATTERNS = (
+    "quiet",
+    "loud",
+    "smoky",
+    "crowded",
+    "empty",
+    "noisy",
+    "dimly lit",
+    "smell",
+)
+CARRY_MEMORY_UNCERTAINTY_MARKERS = (
+    "maybe",
+    "perhaps",
+    "i suspect",
+    "it seems",
+    "i think",
+    "might",
 )
 CHARACTER_FACT_RETRIEVAL_WHY_META_PATTERNS = (
     "viewer",
@@ -996,13 +1018,28 @@ def _validate_carry_memory_payload(
 
     raw_max_bullets = request_payload.get("max_bullets")
     max_bullets = raw_max_bullets if isinstance(raw_max_bullets, int) and not isinstance(raw_max_bullets, bool) else 0
-    allow_short, min_lines, max_lines = _carry_memory_line_bounds(request_payload)
-    if max_bullets <= 0 or len(lines) < min_lines or len(lines) > max_lines:
+    _, min_lines, max_lines = _carry_memory_line_bounds(request_payload)
+    if max_bullets <= 0 or len(lines) > max_lines:
         raise LlmRequestError("carry memory format invalid")
 
     lowered = content.lower()
     if any(pattern in lowered for pattern in CARRY_MEMORY_META_PATTERNS):
         raise LlmRequestError("carry memory format invalid")
+
+    filtered_lines: list[str] = []
+    for line in lines:
+        line_body = line[2:].strip()
+        lowered_line = line_body.lower()
+        looks_ambient = any(pattern in lowered_line for pattern in CARRY_MEMORY_AMBIENT_PATTERNS)
+        is_uncertain = any(marker in lowered_line for marker in CARRY_MEMORY_UNCERTAINTY_MARKERS)
+        if looks_ambient and not is_uncertain:
+            continue
+        filtered_lines.append(line)
+
+    if len(filtered_lines) < min_lines or len(filtered_lines) > max_lines:
+        raise LlmRequestError("carry memory format invalid")
+
+    response_payload["content"] = "\n".join(filtered_lines)
 
     return response_payload
 

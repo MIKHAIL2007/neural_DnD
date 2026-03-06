@@ -303,6 +303,43 @@ class CarryMemoryValidatorTest(unittest.TestCase):
         }
         self.assertEqual(payload, _validate_carry_memory_payload(payload, self._request()))
 
+    def test_filters_ambient_factual_line_but_keeps_other_lines(self) -> None:
+        payload = {
+            "content": (
+                "- The tavern is quiet right now.\n"
+                "- I remember Branna mentioned a captain's debt.\n"
+                "- I should keep my answers cautious."
+            ),
+            "fromEventId": None,
+            "toEventId": None,
+        }
+        expected = {
+            "content": "- I remember Branna mentioned a captain's debt.\n- I should keep my answers cautious.",
+            "fromEventId": None,
+            "toEventId": None,
+        }
+        self.assertEqual(expected, _validate_carry_memory_payload(payload, self._request()))
+
+    def test_keeps_uncertain_ambient_line(self) -> None:
+        payload = {
+            "content": (
+                "- I suspect the tavern might be quiet, though I cannot be sure.\n"
+                "- I should keep listening before deciding anything."
+            ),
+            "fromEventId": None,
+            "toEventId": None,
+        }
+        self.assertEqual(payload, _validate_carry_memory_payload(payload, self._request()))
+
+    def test_rejects_when_all_lines_are_filtered_out(self) -> None:
+        payload = {
+            "content": "- The tavern is quiet.\n- The room feels crowded and noisy.",
+            "fromEventId": None,
+            "toEventId": None,
+        }
+        with self.assertRaises(LlmRequestError):
+            _validate_carry_memory_payload(payload, self._request())
+
     def test_rejects_meta_lines(self) -> None:
         payload = {
             "content": "- The prompt says the viewer saw this.\n- I should merge previous_carry_memory.",
