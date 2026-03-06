@@ -121,6 +121,16 @@
     #summaryContent {
       min-height: 88px;
     }
+    #factsFactTextInput {
+      min-height: 88px;
+    }
+    #carryContent {
+      min-height: 88px;
+    }
+    #factsList {
+      max-height: 320px;
+      overflow: auto;
+    }
     .dm-text-field {
       grid-column: 1 / -1;
     }
@@ -538,6 +548,116 @@
           <label for="summaryCtxPreview">context midSummary preview</label>
           <div id="summaryCtxPreview" class="mono">(no preview)</div>
         </div>
+
+        <div class="field dm-text-field">
+          <h4 style="margin: 6px 0 0;">Facts (long memory)</h4>
+        </div>
+        <div class="field">
+          <label for="factsViewerSelect">viewer</label>
+          <select id="factsViewerSelect">
+            <option value="dm">dm</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="factsKindInput">kind</label>
+          <input id="factsKindInput" type="text" value="fact_v1" placeholder="fact_v1">
+        </div>
+        <div class="field">
+          <label for="factsLimitInput">limit</label>
+          <input id="factsLimitInput" type="number" value="50" min="1" max="200">
+        </div>
+        <div class="field">
+          <label for="factsMaxEventsInput">maxEvents (generate)</label>
+          <input id="factsMaxEventsInput" type="number" value="120" min="1" max="200">
+        </div>
+        <div class="field">
+          <label for="factsMaxFactsInput">maxFacts (generate)</label>
+          <input id="factsMaxFactsInput" type="number" value="12" min="1" max="50">
+        </div>
+        <div class="buttons">
+          <button id="factsLoadBtn">Load facts</button>
+          <button id="factsGenerateBtn">Generate facts (LLM)</button>
+        </div>
+        <div class="field">
+          <label for="factsFactKeyInput">factKey</label>
+          <input id="factsFactKeyInput" type="text" placeholder="npc:innkeeper:name">
+        </div>
+        <div class="field">
+          <label for="factsSourceEventIdInput">sourceEventId</label>
+          <input id="factsSourceEventIdInput" type="number" min="1" placeholder="optional">
+        </div>
+        <div class="field">
+          <label for="factsConfidenceInput">confidence</label>
+          <input id="factsConfidenceInput" type="number" min="0" max="1" step="0.01" placeholder="optional">
+        </div>
+        <div class="field">
+          <label for="factsTagsInput">tags (comma-separated)</label>
+          <input id="factsTagsInput" type="text" placeholder="npc, rumor">
+        </div>
+        <div class="field dm-text-field">
+          <label for="factsFactTextInput">factText</label>
+          <textarea id="factsFactTextInput" rows="3" placeholder="Long-term fact text"></textarea>
+        </div>
+        <div class="buttons">
+          <button id="factsUpsertBtn" class="primary">Upsert fact</button>
+          <button id="factsClearBtn">Clear fact form</button>
+        </div>
+        <div class="field dm-text-field">
+          <label for="factsStatus">facts status</label>
+          <div id="factsStatus" class="mono">(idle)</div>
+        </div>
+        <div class="field dm-text-field">
+          <label for="factsList">facts list</label>
+          <div id="factsList" class="list">
+            <div class="empty">no facts</div>
+          </div>
+        </div>
+
+        <div class="field dm-text-field">
+          <h4 style="margin: 6px 0 0;">Carry memory (portable)</h4>
+        </div>
+        <div class="field">
+          <label for="carryCharacterSelect">character</label>
+          <select id="carryCharacterSelect">
+            <option value="">(no known PCs)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="carryMaxEventsInput">maxEvents</label>
+          <input id="carryMaxEventsInput" type="number" value="120" min="1" max="200">
+        </div>
+        <div class="field">
+          <label for="carryMaxBulletsInput">maxBullets</label>
+          <input id="carryMaxBulletsInput" type="number" value="8" min="4" max="12">
+        </div>
+        <div class="buttons">
+          <button id="carryRefreshBtn">Refresh</button>
+          <button id="carryGenerateBtn">Generate (LLM)</button>
+        </div>
+        <div class="field">
+          <label for="carryOriginSceneId">originSceneId</label>
+          <input id="carryOriginSceneId" type="text" readonly>
+        </div>
+        <div class="field">
+          <label for="carryUpdatedAt">updatedAt</label>
+          <input id="carryUpdatedAt" type="text" readonly>
+        </div>
+        <div class="field">
+          <label for="carryFromEventId">fromEventId</label>
+          <input id="carryFromEventId" type="text" readonly>
+        </div>
+        <div class="field">
+          <label for="carryToEventId">toEventId</label>
+          <input id="carryToEventId" type="text" readonly>
+        </div>
+        <div class="field dm-text-field">
+          <label for="carryContent">content</label>
+          <textarea id="carryContent" rows="4" readonly></textarea>
+        </div>
+        <div class="field dm-text-field">
+          <label for="carryStatus">carry status</label>
+          <div id="carryStatus" class="mono">(idle)</div>
+        </div>
       </div>
     </section>
 
@@ -603,6 +723,33 @@
     const summaryClearBtn = document.getElementById("summaryClearBtn");
     const summaryPreviewCtxBtn = document.getElementById("summaryPreviewCtxBtn");
     const summaryCtxPreview = document.getElementById("summaryCtxPreview");
+    const factsViewerSelect = document.getElementById("factsViewerSelect");
+    const factsKindInput = document.getElementById("factsKindInput");
+    const factsLimitInput = document.getElementById("factsLimitInput");
+    const factsMaxEventsInput = document.getElementById("factsMaxEventsInput");
+    const factsMaxFactsInput = document.getElementById("factsMaxFactsInput");
+    const factsFactKeyInput = document.getElementById("factsFactKeyInput");
+    const factsFactTextInput = document.getElementById("factsFactTextInput");
+    const factsSourceEventIdInput = document.getElementById("factsSourceEventIdInput");
+    const factsConfidenceInput = document.getElementById("factsConfidenceInput");
+    const factsTagsInput = document.getElementById("factsTagsInput");
+    const factsLoadBtn = document.getElementById("factsLoadBtn");
+    const factsGenerateBtn = document.getElementById("factsGenerateBtn");
+    const factsUpsertBtn = document.getElementById("factsUpsertBtn");
+    const factsClearBtn = document.getElementById("factsClearBtn");
+    const factsStatus = document.getElementById("factsStatus");
+    const factsList = document.getElementById("factsList");
+    const carryCharacterSelect = document.getElementById("carryCharacterSelect");
+    const carryMaxEventsInput = document.getElementById("carryMaxEventsInput");
+    const carryMaxBulletsInput = document.getElementById("carryMaxBulletsInput");
+    const carryRefreshBtn = document.getElementById("carryRefreshBtn");
+    const carryGenerateBtn = document.getElementById("carryGenerateBtn");
+    const carryOriginSceneIdInput = document.getElementById("carryOriginSceneId");
+    const carryUpdatedAtInput = document.getElementById("carryUpdatedAt");
+    const carryFromEventIdInput = document.getElementById("carryFromEventId");
+    const carryToEventIdInput = document.getElementById("carryToEventId");
+    const carryContentInput = document.getElementById("carryContent");
+    const carryStatus = document.getElementById("carryStatus");
     const scenesOverviewList = document.getElementById("scenesOverviewList");
     const inboxList = document.getElementById("inboxList");
     const participantsList = document.getElementById("participantsList");
@@ -621,6 +768,12 @@
     let currentParticipants = [];
     let currentSceneStats = {};
     let currentViewMode = "console";
+    let currentFacts = [];
+    let factsViewerSessionId = "";
+    let factsViewerKnownCharacterIds = [];
+    let currentCarryMemory = null;
+    let carrySessionId = "";
+    let carryKnownCharacterIds = [];
 
     function escapeHtml(value) {
       return String(value ?? "")
@@ -825,6 +978,107 @@
       return { ok: true, value: parsed };
     }
 
+    function parseOptionalConfidence(value) {
+      const raw = String(value ?? "").trim();
+      if (!raw) {
+        return { ok: true, value: null };
+      }
+
+      const parsed = Number(raw);
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+        log("confidence must be in 0..1");
+        setFactsStatus("confidence must be in 0..1");
+        return { ok: false, value: null };
+      }
+
+      return { ok: true, value: parsed };
+    }
+
+    function parseBoundedInt(value, fieldName, defaultValue, min, max) {
+      const raw = String(value ?? "").trim();
+      if (!raw) {
+        return { ok: true, value: defaultValue };
+      }
+
+      const parsed = Number.parseInt(raw, 10);
+      if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
+        const message = `${fieldName} must be in ${min}..${max}`;
+        log(message);
+        setFactsStatus(message);
+        return { ok: false, value: defaultValue };
+      }
+
+      return { ok: true, value: parsed };
+    }
+
+    function normalizeTagsCsv(value) {
+      const seen = new Set();
+      const result = [];
+
+      for (const part of String(value ?? "").split(",")) {
+        const tag = part.trim().toLowerCase();
+        if (!tag || seen.has(tag)) {
+          continue;
+        }
+        seen.add(tag);
+        result.push(tag);
+      }
+
+      return result;
+    }
+
+    function syncFactsViewerSessionScope() {
+      const sessionId = getSessionId();
+      if (sessionId === factsViewerSessionId) {
+        return;
+      }
+      factsViewerSessionId = sessionId;
+      factsViewerKnownCharacterIds = [];
+    }
+
+    function rememberFactsViewerCharacters(characterIds) {
+      syncFactsViewerSessionScope();
+      if (!Array.isArray(characterIds)) {
+        return;
+      }
+
+      for (const rawCharacterId of characterIds) {
+        const characterId = String(rawCharacterId ?? "").trim();
+        if (!characterId) {
+          continue;
+        }
+        if (!factsViewerKnownCharacterIds.includes(characterId)) {
+          factsViewerKnownCharacterIds.push(characterId);
+        }
+      }
+    }
+
+    function syncCarrySessionScope() {
+      const sessionId = getSessionId();
+      if (sessionId === carrySessionId) {
+        return;
+      }
+      carrySessionId = sessionId;
+      carryKnownCharacterIds = [];
+    }
+
+    function rememberCarryCharacters(characterIds) {
+      syncCarrySessionScope();
+      if (!Array.isArray(characterIds)) {
+        return;
+      }
+
+      for (const rawCharacterId of characterIds) {
+        const characterId = String(rawCharacterId ?? "").trim();
+        if (!characterId) {
+          continue;
+        }
+        if (!carryKnownCharacterIds.includes(characterId)) {
+          carryKnownCharacterIds.push(characterId);
+        }
+      }
+    }
+
     function getSummaryKind() {
       const value = summaryKindInput ? summaryKindInput.value.trim() : "";
       return value || "mid_scene_v1";
@@ -840,6 +1094,156 @@
       if (summaryCtxPreview) {
         summaryCtxPreview.textContent = value || "(no preview)";
       }
+    }
+
+    function setFactsStatus(value) {
+      if (factsStatus) {
+        factsStatus.textContent = value || "";
+      }
+    }
+
+    function setCarryStatus(value) {
+      if (carryStatus) {
+        carryStatus.textContent = value || "";
+      }
+    }
+
+    function getFactsKind() {
+      const value = factsKindInput ? factsKindInput.value.trim() : "";
+      return value || "fact_v1";
+    }
+
+    function getFactsLimit() {
+      return parseBoundedInt(factsLimitInput ? factsLimitInput.value : "", "facts limit", 50, 1, 200);
+    }
+
+    function getFactsMaxEvents() {
+      return parseBoundedInt(factsMaxEventsInput ? factsMaxEventsInput.value : "", "facts maxEvents", 120, 1, 200);
+    }
+
+    function getFactsMaxFacts() {
+      return parseBoundedInt(factsMaxFactsInput ? factsMaxFactsInput.value : "", "facts maxFacts", 12, 1, 50);
+    }
+
+    function getCarryMaxEvents() {
+      const raw = String(carryMaxEventsInput ? carryMaxEventsInput.value : "").trim();
+      if (!raw) {
+        return { ok: true, value: 120 };
+      }
+      const parsed = Number.parseInt(raw, 10);
+      if (!Number.isFinite(parsed) || parsed < 1 || parsed > 200) {
+        const message = "carry maxEvents must be in 1..200";
+        setCarryStatus(message);
+        log(message);
+        return { ok: false, value: 120 };
+      }
+      return { ok: true, value: parsed };
+    }
+
+    function getCarryMaxBullets() {
+      const raw = String(carryMaxBulletsInput ? carryMaxBulletsInput.value : "").trim();
+      if (!raw) {
+        return { ok: true, value: 8 };
+      }
+      const parsed = Number.parseInt(raw, 10);
+      if (!Number.isFinite(parsed) || parsed < 4 || parsed > 12) {
+        const message = "carry maxBullets must be in 4..12";
+        setCarryStatus(message);
+        log(message);
+        return { ok: false, value: 8 };
+      }
+      return { ok: true, value: parsed };
+    }
+
+    function clearFactEditorForm() {
+      if (factsFactKeyInput) {
+        factsFactKeyInput.value = "";
+      }
+      if (factsFactTextInput) {
+        factsFactTextInput.value = "";
+      }
+      if (factsSourceEventIdInput) {
+        factsSourceEventIdInput.value = "";
+      }
+      if (factsConfidenceInput) {
+        factsConfidenceInput.value = "";
+      }
+      if (factsTagsInput) {
+        factsTagsInput.value = "";
+      }
+    }
+
+    function clearCarryMemoryDisplay() {
+      currentCarryMemory = null;
+      if (carryOriginSceneIdInput) {
+        carryOriginSceneIdInput.value = "";
+      }
+      if (carryUpdatedAtInput) {
+        carryUpdatedAtInput.value = "";
+      }
+      if (carryFromEventIdInput) {
+        carryFromEventIdInput.value = "";
+      }
+      if (carryToEventIdInput) {
+        carryToEventIdInput.value = "";
+      }
+      if (carryContentInput) {
+        carryContentInput.value = "";
+      }
+    }
+
+    function applyCarryMemoryRecord(record) {
+      currentCarryMemory = record || null;
+      if (carryOriginSceneIdInput) {
+        carryOriginSceneIdInput.value = record?.originSceneId || "";
+      }
+      if (carryUpdatedAtInput) {
+        carryUpdatedAtInput.value = record?.updatedAt || "";
+      }
+      if (carryFromEventIdInput) {
+        carryFromEventIdInput.value = record?.fromEventId ?? "";
+      }
+      if (carryToEventIdInput) {
+        carryToEventIdInput.value = record?.toEventId ?? "";
+      }
+      if (carryContentInput) {
+        carryContentInput.value = record?.content || "";
+      }
+    }
+
+    function renderFactsList(facts) {
+      if (!factsList) {
+        return;
+      }
+
+      if (!Array.isArray(facts) || facts.length === 0) {
+        factsList.innerHTML = '<div class="empty">no facts</div>';
+        return;
+      }
+
+      factsList.innerHTML = facts.map((fact) => {
+        const factKey = String(fact?.factKey ?? "");
+        const factText = String(fact?.factText ?? "");
+        const sourceEventId = fact?.sourceEventId ?? "-";
+        const confidence = fact?.confidence ?? "-";
+        const tags = Array.isArray(fact?.tags) ? fact.tags.join(", ") : "-";
+        const updatedAt = String(fact?.updatedAt ?? "-");
+
+        return `
+          <div class="item">
+            <div class="meta">
+              <span><b>${escapeHtml(factKey || "-")}</b></span>
+              <span>sourceEventId=${escapeHtml(sourceEventId)}</span>
+              <span>confidence=${escapeHtml(confidence)}</span>
+              <span>tags=${escapeHtml(tags || "-")}</span>
+            </div>
+            <div class="mono">${escapeHtml(factText || "-")}</div>
+            <div class="meta" style="margin-top:6px;">
+              <span>updatedAt=${escapeHtml(updatedAt)}</span>
+            </div>
+          </div>
+        `;
+      }).join("");
     }
 
     function clearSummaryForm() {
@@ -876,11 +1280,25 @@
       if (nextSceneId && nextSceneId !== prevSceneId) {
         log(`activeSceneId set to ${nextSceneId}`);
         clearSummaryForm();
+        currentFacts = [];
+        renderFactsList([]);
+        setFactsStatus("(idle)");
+        clearCarryMemoryDisplay();
+        setCarryStatus("(idle)");
         renderSummaryViewerOptions();
+        renderFactsViewerOptions();
+        renderCarryCharacterOptions();
       } else if (!nextSceneId && prevSceneId) {
         log("activeSceneId cleared");
         clearSummaryForm();
+        currentFacts = [];
+        renderFactsList([]);
+        setFactsStatus("(idle)");
+        clearCarryMemoryDisplay();
+        setCarryStatus("(idle)");
         renderSummaryViewerOptions();
+        renderFactsViewerOptions();
+        renderCarryCharacterOptions();
       }
 
       renderMoveTargetSceneOptions();
@@ -1029,6 +1447,93 @@
 
       const hasCurrent = viewerOptions.some((option) => option.value === current);
       summaryViewerSelect.value = hasCurrent ? current : "dm";
+    }
+
+    function renderFactsViewerOptions() {
+      if (!factsViewerSelect) {
+        return;
+      }
+
+      syncFactsViewerSessionScope();
+      const current = factsViewerSelect.value || "dm";
+      const pcParticipants = Array.isArray(currentParticipants)
+        ? currentParticipants.filter((participant) => participant?.role === "PC" && participant?.characterId)
+        : [];
+      const participantNamesByCharacterId = new Map(
+        pcParticipants.map((participant) => [String(participant.characterId), String(participant.name || participant.characterId)]),
+      );
+
+      rememberFactsViewerCharacters(pcParticipants.map((participant) => participant.characterId));
+
+      const viewerOptions = [
+        { value: "dm", label: "dm" },
+        ...factsViewerKnownCharacterIds.map((characterId) => ({
+          value: `character:${characterId}`,
+          label: participantNamesByCharacterId.has(characterId)
+            ? `character:${characterId} (${participantNamesByCharacterId.get(characterId)})`
+            : `character:${characterId}`,
+        })),
+      ];
+
+      factsViewerSelect.innerHTML = "";
+      for (const optionData of viewerOptions) {
+        const option = document.createElement("option");
+        option.value = optionData.value;
+        option.textContent = optionData.label;
+        factsViewerSelect.appendChild(option);
+      }
+
+      const hasCurrent = viewerOptions.some((option) => option.value === current);
+      factsViewerSelect.value = hasCurrent ? current : "dm";
+    }
+
+    function renderCarryCharacterOptions() {
+      if (!carryCharacterSelect) {
+        return;
+      }
+
+      syncCarrySessionScope();
+      const current = carryCharacterSelect.value || "";
+      const pcParticipants = Array.isArray(currentParticipants)
+        ? currentParticipants.filter((participant) => participant?.role === "PC" && participant?.characterId)
+        : [];
+
+      rememberCarryCharacters(pcParticipants.map((participant) => participant.characterId));
+
+      carryCharacterSelect.innerHTML = "";
+      if (carryKnownCharacterIds.length === 0) {
+        const option = document.createElement("option");
+        option.value = "";
+        option.textContent = "(no known PCs)";
+        carryCharacterSelect.appendChild(option);
+        carryCharacterSelect.disabled = true;
+        return;
+      }
+
+      const participantNamesByCharacterId = new Map(
+        pcParticipants.map((participant) => [String(participant.characterId), String(participant.name || participant.characterId)]),
+      );
+
+      for (const characterId of carryKnownCharacterIds) {
+        const option = document.createElement("option");
+        option.value = `character:${characterId}`;
+        option.textContent = participantNamesByCharacterId.has(characterId)
+          ? `character:${characterId} (${participantNamesByCharacterId.get(characterId)})`
+          : `character:${characterId}`;
+        carryCharacterSelect.appendChild(option);
+      }
+
+      carryCharacterSelect.disabled = false;
+      const hasCurrent = current && Array.from(carryCharacterSelect.options).some((option) => option.value === current);
+      carryCharacterSelect.value = hasCurrent ? current : `character:${carryKnownCharacterIds[0]}`;
+    }
+
+    function getCarrySelectedCharacterId() {
+      const selected = carryCharacterSelect ? carryCharacterSelect.value.trim() : "";
+      if (!selected.startsWith("character:")) {
+        return "";
+      }
+      return selected.slice("character:".length).trim();
     }
 
     function renderScenesOverview() {
@@ -1222,6 +1727,8 @@
         currentParticipants = [];
         renderMoveCharacterOptions();
         renderSummaryViewerOptions();
+        renderFactsViewerOptions();
+        renderCarryCharacterOptions();
         participantsList.innerHTML = '<div class="empty">Set sceneId first.</div>';
         return;
       }
@@ -1234,6 +1741,8 @@
         currentParticipants = participants;
         renderMoveCharacterOptions();
         renderSummaryViewerOptions();
+        renderFactsViewerOptions();
+        renderCarryCharacterOptions();
         log(`loaded ${participants.length} participants for scene ${sceneId}`);
 
         if (participants.length === 0) {
@@ -1254,6 +1763,8 @@
         currentParticipants = [];
         renderMoveCharacterOptions();
         renderSummaryViewerOptions();
+        renderFactsViewerOptions();
+        renderCarryCharacterOptions();
         participantsList.innerHTML = '<div class="empty">Failed to load participants.</div>';
         log("load participants failed", e.message);
       }
@@ -1268,6 +1779,8 @@
         log("seed ok", data);
         populatePcDropdown(data.pcIds);
         populateEventsViewer(data.pcIds);
+        rememberFactsViewerCharacters(Array.isArray(data.pcIds) ? data.pcIds : []);
+        rememberCarryCharacters(Array.isArray(data.pcIds) ? data.pcIds : []);
         await refreshAll();
       } catch (e) {
         log("seed failed", e.message);
@@ -1623,6 +2136,280 @@
       }
     }
 
+    async function loadFacts(options = {}) {
+      const { silentStatus = false } = options;
+      const sceneId = getSelectedSceneId();
+      if (!sceneId) {
+        currentFacts = [];
+        renderFactsList([]);
+        setFactsStatus("active scene is required");
+        return;
+      }
+
+      const viewer = factsViewerSelect ? factsViewerSelect.value.trim() : "";
+      if (!viewer) {
+        setFactsStatus("viewer is required");
+        return;
+      }
+
+      const limit = getFactsLimit();
+      if (!limit.ok) {
+        return;
+      }
+
+      const kind = getFactsKind();
+      const url =
+        `/scenes/${encodeURIComponent(sceneId)}/facts` +
+        `?viewer=${encodeURIComponent(viewer)}` +
+        `&kind=${encodeURIComponent(kind)}` +
+        `&limit=${encodeURIComponent(limit.value)}`;
+
+      try {
+        const data = await requestJson(url, { method: "GET" });
+        const facts = Array.isArray(data) ? data : [];
+        currentFacts = facts;
+        renderFactsList(facts);
+        if (!silentStatus) {
+          setFactsStatus(facts.length === 0 ? "no facts" : `loaded ${facts.length} facts`);
+        }
+        log("facts load ok", { sceneId, viewer, kind, count: facts.length });
+      } catch (e) {
+        const message = String(e?.message || "");
+        setFactsStatus(`facts load failed: ${message}`);
+        log("facts load failed", message);
+      }
+    }
+
+    async function upsertFact() {
+      const sceneId = getSelectedSceneId();
+      if (!sceneId) {
+        setFactsStatus("active scene is required");
+        return;
+      }
+
+      const viewer = factsViewerSelect ? factsViewerSelect.value.trim() : "";
+      if (!viewer) {
+        setFactsStatus("viewer is required");
+        return;
+      }
+
+      const factKey = factsFactKeyInput ? factsFactKeyInput.value.trim() : "";
+      if (!factKey) {
+        setFactsStatus("factKey is required");
+        return;
+      }
+
+      const factText = factsFactTextInput ? factsFactTextInput.value.trim() : "";
+      if (!factText) {
+        setFactsStatus("factText is required");
+        return;
+      }
+
+      const sourceEventId = parseOptionalPositiveLong(
+        factsSourceEventIdInput ? factsSourceEventIdInput.value : "",
+        "facts sourceEventId",
+      );
+      if (!sourceEventId.ok) {
+        setFactsStatus("sourceEventId must be a positive integer");
+        return;
+      }
+
+      const confidence = parseOptionalConfidence(factsConfidenceInput ? factsConfidenceInput.value : "");
+      if (!confidence.ok) {
+        return;
+      }
+
+      const kind = getFactsKind();
+      const tags = normalizeTagsCsv(factsTagsInput ? factsTagsInput.value : "");
+
+      try {
+        await requestJson(`/scenes/${encodeURIComponent(sceneId)}/facts`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            viewer,
+            kind,
+            factKey,
+            factText,
+            sourceEventId: sourceEventId.value,
+            confidence: confidence.value,
+            tags,
+          }),
+        });
+
+        await loadFacts({ silentStatus: true });
+        setFactsStatus(`saved/updated fact ${factKey}`);
+        log("fact upsert ok", { sceneId, viewer, kind, factKey });
+      } catch (e) {
+        const message = String(e?.message || "");
+        setFactsStatus(`fact upsert failed: ${message}`);
+        log("fact upsert failed", message);
+      }
+    }
+
+    async function generateFactsWithLlm() {
+      const sceneId = getSelectedSceneId();
+      if (!sceneId) {
+        setFactsStatus("active scene is required");
+        return;
+      }
+
+      const viewer = factsViewerSelect ? factsViewerSelect.value.trim() : "";
+      if (!viewer) {
+        setFactsStatus("viewer is required");
+        return;
+      }
+
+      const maxEvents = getFactsMaxEvents();
+      if (!maxEvents.ok) {
+        return;
+      }
+
+      const maxFacts = getFactsMaxFacts();
+      if (!maxFacts.ok) {
+        return;
+      }
+
+      const kind = getFactsKind();
+
+      try {
+        const data = await requestJson(`/scenes/${encodeURIComponent(sceneId)}/facts/generate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            viewer,
+            kind,
+            maxEvents: maxEvents.value,
+            maxFacts: maxFacts.value,
+          }),
+        });
+
+        await loadFacts({ silentStatus: true });
+        const generatedCount = Array.isArray(data)
+          ? data.length
+          : (Array.isArray(data?.facts) ? data.facts.length : currentFacts.length);
+        setFactsStatus(`generated ${generatedCount} facts`);
+        log("facts generate ok", { sceneId, viewer, kind, count: generatedCount });
+      } catch (e) {
+        const message = String(e?.message || "");
+        if (message.startsWith("502 ")) {
+          setFactsStatus("LLM unavailable (502)");
+          log("facts generate unavailable", message);
+          return;
+        }
+        setFactsStatus(`facts generate failed: ${message}`);
+        log("facts generate failed", message);
+      }
+    }
+
+    async function refreshCarryMemory() {
+      const sessionId = getSessionId();
+      if (!sessionId) {
+        setCarryStatus("sessionId is required");
+        return;
+      }
+
+      const characterId = getCarrySelectedCharacterId();
+      if (!characterId) {
+        setCarryStatus("character is required");
+        return;
+      }
+
+      try {
+        const response = await fetch(
+          `/characters/${encodeURIComponent(characterId)}/carry_memory?sessionId=${encodeURIComponent(sessionId)}`,
+          { method: "GET" },
+        );
+
+        if (response.status === 404) {
+          clearCarryMemoryDisplay();
+          setCarryStatus("(no carry memory yet)");
+          log("carry memory not found", { characterId, sessionId });
+          return;
+        }
+
+        if (!response.ok) {
+          const body = await readErrorBody(response);
+          throw new Error(`${response.status} ${response.statusText}: ${body}`);
+        }
+
+        const data = await response.json();
+        applyCarryMemoryRecord(data);
+        setCarryStatus("carry memory loaded");
+        log("carry memory load ok", { characterId, sessionId });
+      } catch (e) {
+        const message = String(e?.message || "");
+        setCarryStatus(`carry refresh failed: ${message}`);
+        log("carry refresh failed", message);
+      }
+    }
+
+    async function generateCarryMemoryWithLlm() {
+      const sceneId = getSelectedSceneId();
+      if (!sceneId) {
+        setCarryStatus("active scene is required");
+        return;
+      }
+
+      const characterId = getCarrySelectedCharacterId();
+      if (!characterId) {
+        setCarryStatus("character is required");
+        return;
+      }
+
+      const maxEvents = getCarryMaxEvents();
+      if (!maxEvents.ok) {
+        return;
+      }
+
+      const maxBullets = getCarryMaxBullets();
+      if (!maxBullets.ok) {
+        return;
+      }
+
+      try {
+        const response = await fetch(
+          `/scenes/${encodeURIComponent(sceneId)}/characters/${encodeURIComponent(characterId)}/carry_memory/generate`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              maxEvents: maxEvents.value,
+              maxBullets: maxBullets.value,
+            }),
+          },
+        );
+
+        if (response.status === 204) {
+          clearCarryMemoryDisplay();
+          setCarryStatus("no visible events to snapshot");
+          log("carry memory generate skipped: no visible events", { sceneId, characterId });
+          return;
+        }
+
+        if (response.status === 502) {
+          const body = await readErrorBody(response);
+          setCarryStatus("LLM unavailable (502)");
+          log("carry memory generate unavailable", body);
+          return;
+        }
+
+        if (!response.ok) {
+          const body = await readErrorBody(response);
+          throw new Error(`${response.status} ${response.statusText}: ${body}`);
+        }
+
+        const data = await response.json();
+        applyCarryMemoryRecord(data);
+        setCarryStatus("carry memory generated");
+        log("carry memory generate ok", { sceneId, characterId });
+      } catch (e) {
+        const message = String(e?.message || "");
+        setCarryStatus(`carry generate failed: ${message}`);
+        log("carry generate failed", message);
+      }
+    }
+
     async function publishInboxItem(inboxId) {
       try {
         const data = await requestJson(`/inbox/${encodeURIComponent(inboxId)}/publish`, {
@@ -1844,6 +2631,37 @@
         await withButtonBusy(summaryPreviewCtxBtn, "Previewing...", previewSummaryInContext);
       });
     }
+    if (factsLoadBtn) {
+      factsLoadBtn.addEventListener("click", async () => {
+        await withButtonBusy(factsLoadBtn, "Loading...", loadFacts);
+      });
+    }
+    if (factsUpsertBtn) {
+      factsUpsertBtn.addEventListener("click", async () => {
+        await withButtonBusy(factsUpsertBtn, "Saving...", upsertFact);
+      });
+    }
+    if (factsGenerateBtn) {
+      factsGenerateBtn.addEventListener("click", async () => {
+        await withButtonBusy(factsGenerateBtn, "Generating...", generateFactsWithLlm);
+      });
+    }
+    if (factsClearBtn) {
+      factsClearBtn.addEventListener("click", () => {
+        clearFactEditorForm();
+        setFactsStatus("fact form cleared");
+      });
+    }
+    if (carryRefreshBtn) {
+      carryRefreshBtn.addEventListener("click", async () => {
+        await withButtonBusy(carryRefreshBtn, "Refreshing...", refreshCarryMemory);
+      });
+    }
+    if (carryGenerateBtn) {
+      carryGenerateBtn.addEventListener("click", async () => {
+        await withButtonBusy(carryGenerateBtn, "Generating...", generateCarryMemoryWithLlm);
+      });
+    }
     dmVisibilityMode.addEventListener("change", updateVisibilityModeUI);
     if (activeSceneSelect) {
       activeSceneSelect.addEventListener("change", async () => {
@@ -1916,8 +2734,15 @@
     populateEventsViewer([]);
     renderMoveCharacterOptions();
     renderSummaryViewerOptions();
+    renderFactsViewerOptions();
+    renderCarryCharacterOptions();
     renderMoveTargetSceneOptions();
     clearSummaryForm();
+    clearFactEditorForm();
+    renderFactsList([]);
+    setFactsStatus("(idle)");
+    clearCarryMemoryDisplay();
+    setCarryStatus("(idle)");
     updateVisibilityModeUI();
     void applyViewModeFromHash({ initialLoad: true });
   </script>
