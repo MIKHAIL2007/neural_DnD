@@ -131,6 +131,11 @@
       max-height: 320px;
       overflow: auto;
     }
+    #retrievalLexicalResults,
+    #retrievalLlmResults {
+      max-height: 220px;
+      overflow: auto;
+    }
     .dm-text-field {
       grid-column: 1 / -1;
     }
@@ -297,6 +302,46 @@
 
     #summariesPanel {
       display: none;
+      overflow: hidden;
+    }
+
+    #summariesGrid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .memory-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .memory-card > h4 {
+      margin: 0 0 8px;
+      font-size: 14px;
+    }
+
+    .memory-card .controls {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      align-content: start;
+      padding-right: 2px;
+    }
+
+    #retrievalResultsGrid {
+      display: grid;
+      gap: 8px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     #scenesOverviewPanel {
@@ -394,11 +439,19 @@
       min-height: 0;
     }
 
-    body.mode-summaries #summariesPanel .controls {
-      min-height: 70vh;
-      overflow: auto;
-      align-content: start;
-      padding-right: 2px;
+    body.mode-summaries #summariesGrid {
+      min-height: 0;
+    }
+
+    @media (max-width: 1200px) {
+      #summariesGrid {
+        grid-template-columns: 1fr;
+        grid-template-rows: none;
+      }
+
+      #retrievalResultsGrid {
+        grid-template-columns: 1fr;
+      }
     }
   </style>
 </head>
@@ -510,154 +563,223 @@
 
     <section class="panel" id="summariesPanel">
       <h3>Summaries (dev)</h3>
-      <div class="controls dm-grid">
-        <div class="field">
-          <label for="summaryViewerSelect">viewer</label>
-          <select id="summaryViewerSelect">
-            <option value="dm">dm</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="summaryKindInput">kind</label>
-          <input id="summaryKindInput" type="text" value="mid_scene_v1" placeholder="mid_scene_v1">
-        </div>
-        <div class="field">
-          <label for="summaryFromEventId">fromEventId</label>
-          <input id="summaryFromEventId" type="number" min="1" placeholder="optional">
-        </div>
-        <div class="field">
-          <label for="summaryToEventId">toEventId</label>
-          <input id="summaryToEventId" type="number" min="1" placeholder="optional">
-        </div>
-        <div class="field">
-          <label for="summaryUpdatedAt">updatedAt</label>
-          <input id="summaryUpdatedAt" type="text" value="" readonly>
-        </div>
-        <div class="field dm-text-field">
-          <label for="summaryContent">content</label>
-          <textarea id="summaryContent" rows="4" placeholder="mid-term summary text"></textarea>
-        </div>
-        <div class="buttons">
-          <button id="summaryLoadBtn">Load</button>
-          <button id="summarySaveBtn" class="primary">Save</button>
-          <button id="summaryGenerateBtn">Generate (LLM)</button>
-          <button id="summaryClearBtn">Clear</button>
-          <button id="summaryPreviewCtxBtn">Preview Context</button>
-        </div>
-        <div class="field dm-text-field">
-          <label for="summaryCtxPreview">context midSummary preview</label>
-          <div id="summaryCtxPreview" class="mono">(no preview)</div>
-        </div>
-
-        <div class="field dm-text-field">
-          <h4 style="margin: 6px 0 0;">Facts (long memory)</h4>
-        </div>
-        <div class="field">
-          <label for="factsViewerSelect">viewer</label>
-          <select id="factsViewerSelect">
-            <option value="dm">dm</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="factsKindInput">kind</label>
-          <input id="factsKindInput" type="text" value="fact_v1" placeholder="fact_v1">
-        </div>
-        <div class="field">
-          <label for="factsLimitInput">limit</label>
-          <input id="factsLimitInput" type="number" value="50" min="1" max="200">
-        </div>
-        <div class="field">
-          <label for="factsMaxEventsInput">maxEvents (generate)</label>
-          <input id="factsMaxEventsInput" type="number" value="120" min="1" max="200">
-        </div>
-        <div class="field">
-          <label for="factsMaxFactsInput">maxFacts (generate)</label>
-          <input id="factsMaxFactsInput" type="number" value="12" min="1" max="50">
-        </div>
-        <div class="buttons">
-          <button id="factsLoadBtn">Load facts</button>
-          <button id="factsGenerateBtn">Generate facts (LLM)</button>
-        </div>
-        <div class="field">
-          <label for="factsFactKeyInput">factKey</label>
-          <input id="factsFactKeyInput" type="text" placeholder="npc:innkeeper:name">
-        </div>
-        <div class="field">
-          <label for="factsSourceEventIdInput">sourceEventId</label>
-          <input id="factsSourceEventIdInput" type="number" min="1" placeholder="optional">
-        </div>
-        <div class="field">
-          <label for="factsConfidenceInput">confidence</label>
-          <input id="factsConfidenceInput" type="number" min="0" max="1" step="0.01" placeholder="optional">
-        </div>
-        <div class="field">
-          <label for="factsTagsInput">tags (comma-separated)</label>
-          <input id="factsTagsInput" type="text" placeholder="npc, rumor">
-        </div>
-        <div class="field dm-text-field">
-          <label for="factsFactTextInput">factText</label>
-          <textarea id="factsFactTextInput" rows="3" placeholder="Long-term fact text"></textarea>
-        </div>
-        <div class="buttons">
-          <button id="factsUpsertBtn" class="primary">Upsert fact</button>
-          <button id="factsClearBtn">Clear fact form</button>
-        </div>
-        <div class="field dm-text-field">
-          <label for="factsStatus">facts status</label>
-          <div id="factsStatus" class="mono">(idle)</div>
-        </div>
-        <div class="field dm-text-field">
-          <label for="factsList">facts list</label>
-          <div id="factsList" class="list">
-            <div class="empty">no facts</div>
+      <div id="summariesGrid">
+        <section class="memory-card" id="summaryCard">
+          <h4>Summaries (mid summary)</h4>
+          <div class="controls dm-grid">
+            <div class="field">
+              <label for="summaryViewerSelect">viewer</label>
+              <select id="summaryViewerSelect">
+                <option value="dm">dm</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="summaryKindInput">kind</label>
+              <input id="summaryKindInput" type="text" value="mid_scene_v1" placeholder="mid_scene_v1">
+            </div>
+            <div class="field">
+              <label for="summaryFromEventId">fromEventId</label>
+              <input id="summaryFromEventId" type="number" min="1" placeholder="optional">
+            </div>
+            <div class="field">
+              <label for="summaryToEventId">toEventId</label>
+              <input id="summaryToEventId" type="number" min="1" placeholder="optional">
+            </div>
+            <div class="field">
+              <label for="summaryUpdatedAt">updatedAt</label>
+              <input id="summaryUpdatedAt" type="text" value="" readonly>
+            </div>
+            <div class="field dm-text-field">
+              <label for="summaryContent">content</label>
+              <textarea id="summaryContent" rows="4" placeholder="mid-term summary text"></textarea>
+            </div>
+            <div class="buttons">
+              <button id="summaryLoadBtn">Load</button>
+              <button id="summarySaveBtn" class="primary">Save</button>
+              <button id="summaryGenerateBtn">Generate (LLM)</button>
+              <button id="summaryClearBtn">Clear</button>
+              <button id="summaryPreviewCtxBtn">Preview Context</button>
+            </div>
+            <div class="field dm-text-field">
+              <label for="summaryCtxPreview">context midSummary preview</label>
+              <div id="summaryCtxPreview" class="mono">(no preview)</div>
+            </div>
           </div>
-        </div>
+        </section>
 
-        <div class="field dm-text-field">
-          <h4 style="margin: 6px 0 0;">Carry memory (portable)</h4>
-        </div>
-        <div class="field">
-          <label for="carryCharacterSelect">character</label>
-          <select id="carryCharacterSelect">
-            <option value="">(no known PCs)</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="carryMaxEventsInput">maxEvents</label>
-          <input id="carryMaxEventsInput" type="number" value="120" min="1" max="200">
-        </div>
-        <div class="field">
-          <label for="carryMaxBulletsInput">maxBullets</label>
-          <input id="carryMaxBulletsInput" type="number" value="8" min="4" max="12">
-        </div>
-        <div class="buttons">
-          <button id="carryRefreshBtn">Refresh</button>
-          <button id="carryGenerateBtn">Generate (LLM)</button>
-        </div>
-        <div class="field">
-          <label for="carryOriginSceneId">originSceneId</label>
-          <input id="carryOriginSceneId" type="text" readonly>
-        </div>
-        <div class="field">
-          <label for="carryUpdatedAt">updatedAt</label>
-          <input id="carryUpdatedAt" type="text" readonly>
-        </div>
-        <div class="field">
-          <label for="carryFromEventId">fromEventId</label>
-          <input id="carryFromEventId" type="text" readonly>
-        </div>
-        <div class="field">
-          <label for="carryToEventId">toEventId</label>
-          <input id="carryToEventId" type="text" readonly>
-        </div>
-        <div class="field dm-text-field">
-          <label for="carryContent">content</label>
-          <textarea id="carryContent" rows="4" readonly></textarea>
-        </div>
-        <div class="field dm-text-field">
-          <label for="carryStatus">carry status</label>
-          <div id="carryStatus" class="mono">(idle)</div>
-        </div>
+        <section class="memory-card" id="carryCard">
+          <h4>Carry memory (portable)</h4>
+          <div class="controls dm-grid">
+            <div class="field">
+              <label for="carryCharacterSelect">character</label>
+              <select id="carryCharacterSelect">
+                <option value="">(no known PCs)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="carryMaxEventsInput">maxEvents</label>
+              <input id="carryMaxEventsInput" type="number" value="120" min="1" max="200">
+            </div>
+            <div class="field">
+              <label for="carryMaxBulletsInput">maxBullets</label>
+              <input id="carryMaxBulletsInput" type="number" value="8" min="4" max="12">
+            </div>
+            <div class="buttons">
+              <button id="carryRefreshBtn">Refresh</button>
+              <button id="carryGenerateBtn">Generate (LLM)</button>
+            </div>
+            <div class="field">
+              <label for="carryOriginSceneId">originSceneId</label>
+              <input id="carryOriginSceneId" type="text" readonly>
+            </div>
+            <div class="field">
+              <label for="carryUpdatedAt">updatedAt</label>
+              <input id="carryUpdatedAt" type="text" readonly>
+            </div>
+            <div class="field">
+              <label for="carryFromEventId">fromEventId</label>
+              <input id="carryFromEventId" type="text" readonly>
+            </div>
+            <div class="field">
+              <label for="carryToEventId">toEventId</label>
+              <input id="carryToEventId" type="text" readonly>
+            </div>
+            <div class="field dm-text-field">
+              <label for="carryContent">content</label>
+              <textarea id="carryContent" rows="4" readonly></textarea>
+            </div>
+            <div class="field dm-text-field">
+              <label for="carryStatus">carry status</label>
+              <div id="carryStatus" class="mono">(idle)</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="memory-card" id="factsCard">
+          <h4>Facts (long memory)</h4>
+          <div class="controls dm-grid">
+            <div class="field">
+              <label for="factsViewerSelect">viewer</label>
+              <select id="factsViewerSelect">
+                <option value="dm">dm</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="factsKindInput">kind</label>
+              <input id="factsKindInput" type="text" value="fact_v1" placeholder="fact_v1">
+            </div>
+            <div class="field">
+              <label for="factsLimitInput">limit</label>
+              <input id="factsLimitInput" type="number" value="50" min="1" max="200">
+            </div>
+            <div class="field">
+              <label for="factsMaxEventsInput">maxEvents (generate)</label>
+              <input id="factsMaxEventsInput" type="number" value="120" min="1" max="200">
+            </div>
+            <div class="field">
+              <label for="factsMaxFactsInput">maxFacts (generate)</label>
+              <input id="factsMaxFactsInput" type="number" value="12" min="1" max="50">
+            </div>
+            <div class="buttons">
+              <button id="factsLoadBtn">Load facts</button>
+              <button id="factsGenerateBtn">Generate facts (LLM)</button>
+            </div>
+            <div class="field">
+              <label for="factsFactKeyInput">factKey</label>
+              <input id="factsFactKeyInput" type="text" placeholder="npc:innkeeper:name">
+            </div>
+            <div class="field">
+              <label for="factsSourceEventIdInput">sourceEventId</label>
+              <input id="factsSourceEventIdInput" type="number" min="1" placeholder="optional">
+            </div>
+            <div class="field">
+              <label for="factsConfidenceInput">confidence</label>
+              <input id="factsConfidenceInput" type="number" min="0" max="1" step="0.01" placeholder="optional">
+            </div>
+            <div class="field">
+              <label for="factsTagsInput">tags (comma-separated)</label>
+              <input id="factsTagsInput" type="text" placeholder="npc, rumor">
+            </div>
+            <div class="field dm-text-field">
+              <label for="factsFactTextInput">factText</label>
+              <textarea id="factsFactTextInput" rows="3" placeholder="Long-term fact text"></textarea>
+            </div>
+            <div class="buttons">
+              <button id="factsUpsertBtn" class="primary">Upsert fact</button>
+              <button id="factsClearBtn">Clear fact form</button>
+            </div>
+            <div class="field dm-text-field">
+              <label for="factsStatus">facts status</label>
+              <div id="factsStatus" class="mono">(idle)</div>
+            </div>
+            <div class="field dm-text-field">
+              <label for="factsList">facts list</label>
+              <div id="factsList" class="list">
+                <div class="empty">no facts</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="memory-card" id="retrievalCard">
+          <h4>Retrieval (facts)</h4>
+          <div class="controls dm-grid">
+            <div class="field">
+              <label for="retrievalViewerSelect">viewer</label>
+              <select id="retrievalViewerSelect">
+                <option value="dm">dm</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="retrievalKindInput">kind</label>
+              <input id="retrievalKindInput" type="text" value="fact_v1" placeholder="fact_v1">
+            </div>
+            <div class="field">
+              <label for="retrievalLimitInput">limit</label>
+              <input id="retrievalLimitInput" type="number" value="20" min="1" max="50">
+            </div>
+            <div class="field dm-text-field">
+              <label for="retrievalQueryInput">q</label>
+              <input id="retrievalQueryInput" type="text" placeholder="search query">
+            </div>
+            <div class="field">
+              <label for="retrievalTagsInput">tags (lexical, optional)</label>
+              <input id="retrievalTagsInput" type="text" placeholder="npc, rumor">
+            </div>
+            <div class="field">
+              <label for="retrievalMaxCandidatesInput">maxCandidates (LLM)</label>
+              <input id="retrievalMaxCandidatesInput" type="number" value="200" min="1" max="500">
+            </div>
+            <div class="field">
+              <label for="retrievalMaxEventsInput">maxEvents (LLM)</label>
+              <input id="retrievalMaxEventsInput" type="number" value="120" min="1" max="200">
+            </div>
+            <div class="buttons">
+              <button id="retrievalRunLexicalBtn">Run lexical</button>
+              <button id="retrievalRunLlmBtn">Run LLM</button>
+              <button id="retrievalRunBothBtn">Run both</button>
+              <button id="retrievalClearBtn">Clear</button>
+            </div>
+            <div class="field dm-text-field">
+              <label for="retrievalStatus">retrieval status</label>
+              <div id="retrievalStatus" class="mono">(idle)</div>
+            </div>
+            <div class="field dm-text-field" id="retrievalResultsGrid">
+              <div class="field">
+                <label for="retrievalLexicalResults">Lexical results</label>
+                <div id="retrievalLexicalResults" class="list">
+                  <div class="empty">no results</div>
+                </div>
+              </div>
+              <div class="field">
+                <label for="retrievalLlmResults">LLM results</label>
+                <div id="retrievalLlmResults" class="list">
+                  <div class="empty">no results</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
     </section>
 
@@ -750,6 +872,20 @@
     const carryToEventIdInput = document.getElementById("carryToEventId");
     const carryContentInput = document.getElementById("carryContent");
     const carryStatus = document.getElementById("carryStatus");
+    const retrievalViewerSelect = document.getElementById("retrievalViewerSelect");
+    const retrievalKindInput = document.getElementById("retrievalKindInput");
+    const retrievalLimitInput = document.getElementById("retrievalLimitInput");
+    const retrievalQueryInput = document.getElementById("retrievalQueryInput");
+    const retrievalTagsInput = document.getElementById("retrievalTagsInput");
+    const retrievalMaxCandidatesInput = document.getElementById("retrievalMaxCandidatesInput");
+    const retrievalMaxEventsInput = document.getElementById("retrievalMaxEventsInput");
+    const retrievalRunLexicalBtn = document.getElementById("retrievalRunLexicalBtn");
+    const retrievalRunLlmBtn = document.getElementById("retrievalRunLlmBtn");
+    const retrievalRunBothBtn = document.getElementById("retrievalRunBothBtn");
+    const retrievalClearBtn = document.getElementById("retrievalClearBtn");
+    const retrievalStatus = document.getElementById("retrievalStatus");
+    const retrievalLexicalResults = document.getElementById("retrievalLexicalResults");
+    const retrievalLlmResults = document.getElementById("retrievalLlmResults");
     const scenesOverviewList = document.getElementById("scenesOverviewList");
     const inboxList = document.getElementById("inboxList");
     const participantsList = document.getElementById("participantsList");
@@ -774,6 +910,8 @@
     let currentCarryMemory = null;
     let carrySessionId = "";
     let carryKnownCharacterIds = [];
+    let currentRetrievalLexical = [];
+    let currentRetrievalLlm = [];
 
     function escapeHtml(value) {
       return String(value ?? "")
@@ -1108,6 +1246,12 @@
       }
     }
 
+    function setRetrievalStatus(value) {
+      if (retrievalStatus) {
+        retrievalStatus.textContent = value || "";
+      }
+    }
+
     function getFactsKind() {
       const value = factsKindInput ? factsKindInput.value.trim() : "";
       return value || "fact_v1";
@@ -1153,6 +1297,56 @@
         return { ok: false, value: 8 };
       }
       return { ok: true, value: parsed };
+    }
+
+    function getRetrievalKind() {
+      const value = retrievalKindInput ? retrievalKindInput.value.trim() : "";
+      return value || "fact_v1";
+    }
+
+    function parseRetrievalBoundedInt(value, fieldName, defaultValue, min, max) {
+      const raw = String(value ?? "").trim();
+      if (!raw) {
+        return { ok: true, value: defaultValue };
+      }
+      const parsed = Number.parseInt(raw, 10);
+      if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
+        const message = `${fieldName} must be in ${min}..${max}`;
+        setRetrievalStatus(message);
+        log(message);
+        return { ok: false, value: defaultValue };
+      }
+      return { ok: true, value: parsed };
+    }
+
+    function getRetrievalLimit() {
+      return parseRetrievalBoundedInt(
+        retrievalLimitInput ? retrievalLimitInput.value : "",
+        "retrieval limit",
+        20,
+        1,
+        50,
+      );
+    }
+
+    function getRetrievalMaxCandidates() {
+      return parseRetrievalBoundedInt(
+        retrievalMaxCandidatesInput ? retrievalMaxCandidatesInput.value : "",
+        "retrieval maxCandidates",
+        200,
+        1,
+        500,
+      );
+    }
+
+    function getRetrievalMaxEvents() {
+      return parseRetrievalBoundedInt(
+        retrievalMaxEventsInput ? retrievalMaxEventsInput.value : "",
+        "retrieval maxEvents",
+        120,
+        1,
+        200,
+      );
     }
 
     function clearFactEditorForm() {
@@ -1211,6 +1405,61 @@
       }
     }
 
+    function renderRetrievalResultList(targetEl, items, mode) {
+      if (!targetEl) {
+        return;
+      }
+
+      if (!Array.isArray(items) || items.length === 0) {
+        targetEl.innerHTML = '<div class="empty">no results</div>';
+        return;
+      }
+
+      targetEl.innerHTML = items.map((item) => {
+        const factKey = String(item?.factKey ?? "");
+        const factText = String(item?.factText ?? "");
+        const sourceEventId = item?.sourceEventId ?? "-";
+        const confidence = item?.confidence ?? "-";
+        const tags = Array.isArray(item?.tags) ? item.tags.join(", ") : "-";
+        const score = item?.score ?? "-";
+        const why = typeof item?.why === "string" ? item.why.trim() : "";
+        const match = Array.isArray(item?.match) ? item.match.join(", ") : "";
+
+        return `
+          <div class="item">
+            <div class="meta">
+              <span><b>${escapeHtml(factKey || "-")}</b></span>
+              <span>sourceEventId=${escapeHtml(sourceEventId)}</span>
+              <span>confidence=${escapeHtml(confidence)}</span>
+              <span>score=${escapeHtml(score)}</span>
+            </div>
+            <div class="meta">
+              <span>tags=${escapeHtml(tags || "-")}</span>
+            </div>
+            <div class="mono">${escapeHtml(factText || "-")}</div>
+            ${mode === "lexical" && match ? `
+              <div class="meta" style="margin-top:6px;">
+                <span>match=${escapeHtml(match)}</span>
+              </div>
+            ` : ""}
+            ${mode === "llm" && why ? `
+              <div class="meta" style="margin-top:6px;">
+                <span>why=${escapeHtml(why)}</span>
+              </div>
+            ` : ""}
+          </div>
+        `;
+      }).join("");
+    }
+
+    function clearRetrievalState() {
+      currentRetrievalLexical = [];
+      currentRetrievalLlm = [];
+      renderRetrievalResultList(retrievalLexicalResults, currentRetrievalLexical, "lexical");
+      renderRetrievalResultList(retrievalLlmResults, currentRetrievalLlm, "llm");
+      setRetrievalStatus("(idle)");
+    }
+
     function renderFactsList(facts) {
       if (!factsList) {
         return;
@@ -1257,7 +1506,6 @@
         summaryToEventIdInput.value = "";
       }
       setSummaryUpdatedAt("");
-      setSummaryContextPreview("(no preview)");
     }
 
     function setActiveScene(sceneId, options = {}) {
@@ -1280,13 +1528,12 @@
       if (nextSceneId && nextSceneId !== prevSceneId) {
         log(`activeSceneId set to ${nextSceneId}`);
         clearSummaryForm();
-        currentFacts = [];
-        renderFactsList([]);
-        setFactsStatus("(idle)");
         clearCarryMemoryDisplay();
         setCarryStatus("(idle)");
+        clearRetrievalState();
         renderSummaryViewerOptions();
         renderFactsViewerOptions();
+        renderRetrievalViewerOptions();
         renderCarryCharacterOptions();
       } else if (!nextSceneId && prevSceneId) {
         log("activeSceneId cleared");
@@ -1296,8 +1543,10 @@
         setFactsStatus("(idle)");
         clearCarryMemoryDisplay();
         setCarryStatus("(idle)");
+        clearRetrievalState();
         renderSummaryViewerOptions();
         renderFactsViewerOptions();
+        renderRetrievalViewerOptions();
         renderCarryCharacterOptions();
       }
 
@@ -1446,7 +1695,11 @@
       }
 
       const hasCurrent = viewerOptions.some((option) => option.value === current);
-      summaryViewerSelect.value = hasCurrent ? current : "dm";
+      const nextValue = hasCurrent ? current : "dm";
+      summaryViewerSelect.value = nextValue;
+      if (nextValue !== current) {
+        setSummaryContextPreview("(no preview)");
+      }
     }
 
     function renderFactsViewerOptions() {
@@ -1485,6 +1738,44 @@
 
       const hasCurrent = viewerOptions.some((option) => option.value === current);
       factsViewerSelect.value = hasCurrent ? current : "dm";
+    }
+
+    function renderRetrievalViewerOptions() {
+      if (!retrievalViewerSelect) {
+        return;
+      }
+
+      syncFactsViewerSessionScope();
+      const current = retrievalViewerSelect.value || "dm";
+      const pcParticipants = Array.isArray(currentParticipants)
+        ? currentParticipants.filter((participant) => participant?.role === "PC" && participant?.characterId)
+        : [];
+      const participantNamesByCharacterId = new Map(
+        pcParticipants.map((participant) => [String(participant.characterId), String(participant.name || participant.characterId)]),
+      );
+
+      rememberFactsViewerCharacters(pcParticipants.map((participant) => participant.characterId));
+
+      const viewerOptions = [
+        { value: "dm", label: "dm" },
+        ...factsViewerKnownCharacterIds.map((characterId) => ({
+          value: `character:${characterId}`,
+          label: participantNamesByCharacterId.has(characterId)
+            ? `character:${characterId} (${participantNamesByCharacterId.get(characterId)})`
+            : `character:${characterId}`,
+        })),
+      ];
+
+      retrievalViewerSelect.innerHTML = "";
+      for (const optionData of viewerOptions) {
+        const option = document.createElement("option");
+        option.value = optionData.value;
+        option.textContent = optionData.label;
+        retrievalViewerSelect.appendChild(option);
+      }
+
+      const hasCurrent = viewerOptions.some((option) => option.value === current);
+      retrievalViewerSelect.value = hasCurrent ? current : "dm";
     }
 
     function renderCarryCharacterOptions() {
@@ -1728,6 +2019,7 @@
         renderMoveCharacterOptions();
         renderSummaryViewerOptions();
         renderFactsViewerOptions();
+        renderRetrievalViewerOptions();
         renderCarryCharacterOptions();
         participantsList.innerHTML = '<div class="empty">Set sceneId first.</div>';
         return;
@@ -1742,6 +2034,7 @@
         renderMoveCharacterOptions();
         renderSummaryViewerOptions();
         renderFactsViewerOptions();
+        renderRetrievalViewerOptions();
         renderCarryCharacterOptions();
         log(`loaded ${participants.length} participants for scene ${sceneId}`);
 
@@ -1764,6 +2057,7 @@
         renderMoveCharacterOptions();
         renderSummaryViewerOptions();
         renderFactsViewerOptions();
+        renderRetrievalViewerOptions();
         renderCarryCharacterOptions();
         participantsList.innerHTML = '<div class="empty">Failed to load participants.</div>';
         log("load participants failed", e.message);
@@ -1969,7 +2263,6 @@
           summaryToEventIdInput.value = data?.toEventId ?? "";
         }
         setSummaryUpdatedAt(data?.updatedAt || "");
-        setSummaryContextPreview("(no preview)");
         log("summary load ok", { sceneId, viewer, kind });
       } catch (e) {
         const message = String(e?.message || "");
@@ -2083,7 +2376,6 @@
           summaryToEventIdInput.value = data?.toEventId ?? "";
         }
         setSummaryUpdatedAt(data?.updatedAt || "");
-        setSummaryContextPreview("(no preview)");
         log("summary generate ok", { sceneId, viewer, kind });
       } catch (e) {
         log("summary generate failed", e.message);
@@ -2410,6 +2702,201 @@
       }
     }
 
+    function getRetrievalBaseRequestParams() {
+      const sceneId = getSelectedSceneId();
+      if (!sceneId) {
+        setRetrievalStatus("active scene is required");
+        return { ok: false };
+      }
+
+      const viewer = retrievalViewerSelect ? retrievalViewerSelect.value.trim() : "";
+      if (!viewer) {
+        setRetrievalStatus("viewer is required");
+        return { ok: false };
+      }
+
+      const q = retrievalQueryInput ? retrievalQueryInput.value.trim() : "";
+      if (!q) {
+        setRetrievalStatus("q is required");
+        return { ok: false };
+      }
+
+      const limit = getRetrievalLimit();
+      if (!limit.ok) {
+        return { ok: false };
+      }
+
+      return {
+        ok: true,
+        sceneId,
+        viewer,
+        q,
+        kind: getRetrievalKind(),
+        limit: limit.value,
+      };
+    }
+
+    async function runLexicalRetrievalRequest(params, options = {}) {
+      const { updateStatus = true } = options;
+      const tags = normalizeTagsCsv(retrievalTagsInput ? retrievalTagsInput.value : "");
+      const urlSearch = new URLSearchParams({
+        viewer: params.viewer,
+        q: params.q,
+        kind: params.kind,
+        limit: String(params.limit),
+      });
+      if (tags.length > 0) {
+        urlSearch.set("tags", tags.join(","));
+      }
+      const url = `/scenes/${encodeURIComponent(params.sceneId)}/facts/retrieve?${urlSearch.toString()}`;
+
+      try {
+        const data = await requestJson(url, { method: "GET" });
+        const items = Array.isArray(data) ? data : [];
+        currentRetrievalLexical = items;
+        renderRetrievalResultList(retrievalLexicalResults, items, "lexical");
+        const shortStatus = items.length === 0 ? "no results" : `loaded ${items.length} results`;
+        if (updateStatus) {
+          setRetrievalStatus(`lexical ${shortStatus}`);
+        }
+        log("facts retrieval lexical ok", {
+          sceneId: params.sceneId,
+          viewer: params.viewer,
+          kind: params.kind,
+          q: params.q,
+          count: items.length,
+        });
+        return { ok: true, shortStatus };
+      } catch (e) {
+        const message = String(e?.message || "");
+        currentRetrievalLexical = [];
+        renderRetrievalResultList(retrievalLexicalResults, currentRetrievalLexical, "lexical");
+        const shortStatus = `failed: ${message}`;
+        if (updateStatus) {
+          setRetrievalStatus(`lexical failed: ${message}`);
+        }
+        log("facts retrieval lexical failed", message);
+        return { ok: false, shortStatus };
+      }
+    }
+
+    async function runLlmRetrievalRequest(params, options = {}) {
+      const { updateStatus = true } = options;
+      const maxCandidates = getRetrievalMaxCandidates();
+      if (!maxCandidates.ok) {
+        return { ok: false, shortStatus: "failed: invalid maxCandidates" };
+      }
+
+      const maxEvents = getRetrievalMaxEvents();
+      if (!maxEvents.ok) {
+        return { ok: false, shortStatus: "failed: invalid maxEvents" };
+      }
+
+      try {
+        const response = await fetch(`/scenes/${encodeURIComponent(params.sceneId)}/facts/retrieve_llm`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            viewer: params.viewer,
+            q: params.q,
+            kind: params.kind,
+            limit: params.limit,
+            maxCandidates: maxCandidates.value,
+            maxEvents: maxEvents.value,
+          }),
+        });
+
+        if (response.status === 502) {
+          const body = await readErrorBody(response);
+          currentRetrievalLlm = [];
+          renderRetrievalResultList(retrievalLlmResults, currentRetrievalLlm, "llm");
+          if (updateStatus) {
+            setRetrievalStatus("LLM unavailable (502)");
+          }
+          log("facts retrieval llm unavailable", body);
+          return { ok: false, shortStatus: "LLM unavailable (502)" };
+        }
+
+        if (!response.ok) {
+          const body = await readErrorBody(response);
+          throw new Error(`${response.status} ${response.statusText}: ${body}`);
+        }
+
+        const data = await response.json();
+        const items = Array.isArray(data) ? data : [];
+        currentRetrievalLlm = items;
+        renderRetrievalResultList(retrievalLlmResults, items, "llm");
+        const shortStatus = items.length === 0 ? "no results" : `loaded ${items.length} results`;
+        if (updateStatus) {
+          setRetrievalStatus(`llm ${shortStatus}`);
+        }
+        log("facts retrieval llm ok", {
+          sceneId: params.sceneId,
+          viewer: params.viewer,
+          kind: params.kind,
+          q: params.q,
+          count: items.length,
+        });
+        return { ok: true, shortStatus };
+      } catch (e) {
+        const message = String(e?.message || "");
+        currentRetrievalLlm = [];
+        renderRetrievalResultList(retrievalLlmResults, currentRetrievalLlm, "llm");
+        if (updateStatus) {
+          setRetrievalStatus(`llm failed: ${message}`);
+        }
+        log("facts retrieval llm failed", message);
+        return { ok: false, shortStatus: `failed: ${message}` };
+      }
+    }
+
+    async function runRetrievalLexical() {
+      const params = getRetrievalBaseRequestParams();
+      if (!params.ok) {
+        return;
+      }
+      await runLexicalRetrievalRequest(params);
+    }
+
+    async function runRetrievalLlm() {
+      const params = getRetrievalBaseRequestParams();
+      if (!params.ok) {
+        return;
+      }
+      await runLlmRetrievalRequest(params);
+    }
+
+    async function runRetrievalBoth() {
+      const params = getRetrievalBaseRequestParams();
+      if (!params.ok) {
+        return;
+      }
+
+      setRetrievalStatus("running lexical + llm...");
+      const [lexicalSettled, llmSettled] = await Promise.allSettled([
+        runLexicalRetrievalRequest(params, { updateStatus: false }),
+        runLlmRetrievalRequest(params, { updateStatus: false }),
+      ]);
+
+      const lexicalResult = lexicalSettled.status === "fulfilled"
+        ? lexicalSettled.value
+        : { ok: false, shortStatus: `failed: ${String(lexicalSettled.reason || "unknown error")}` };
+      const llmResult = llmSettled.status === "fulfilled"
+        ? llmSettled.value
+        : { ok: false, shortStatus: `failed: ${String(llmSettled.reason || "unknown error")}` };
+
+      const lexicalStatus = lexicalResult.ok
+        ? `lexical ${lexicalResult.shortStatus}`
+        : `lexical failed: ${String(lexicalResult.shortStatus).replace(/^failed:\s*/i, "")}`;
+      const llmStatus = llmResult.shortStatus === "LLM unavailable (502)"
+        ? "llm: LLM unavailable (502)"
+        : (llmResult.ok
+          ? `llm ${llmResult.shortStatus}`
+          : `llm failed: ${String(llmResult.shortStatus).replace(/^failed:\s*/i, "")}`);
+
+      setRetrievalStatus(`${lexicalStatus}; ${llmStatus}`);
+    }
+
     async function publishInboxItem(inboxId) {
       try {
         const data = await requestJson(`/inbox/${encodeURIComponent(inboxId)}/publish`, {
@@ -2553,6 +3040,7 @@
       await loadSceneOverviewStats();
       renderScenesOverview();
       await Promise.all([loadParticipants(), loadInbox(), loadEvents()]);
+      await loadFacts();
       log("refresh done");
     }
 
@@ -2631,6 +3119,11 @@
         await withButtonBusy(summaryPreviewCtxBtn, "Previewing...", previewSummaryInContext);
       });
     }
+    if (summaryViewerSelect) {
+      summaryViewerSelect.addEventListener("change", () => {
+        setSummaryContextPreview("(no preview)");
+      });
+    }
     if (factsLoadBtn) {
       factsLoadBtn.addEventListener("click", async () => {
         await withButtonBusy(factsLoadBtn, "Loading...", loadFacts);
@@ -2662,6 +3155,27 @@
         await withButtonBusy(carryGenerateBtn, "Generating...", generateCarryMemoryWithLlm);
       });
     }
+    if (retrievalRunLexicalBtn) {
+      retrievalRunLexicalBtn.addEventListener("click", async () => {
+        await withButtonBusy(retrievalRunLexicalBtn, "Running...", runRetrievalLexical);
+      });
+    }
+    if (retrievalRunLlmBtn) {
+      retrievalRunLlmBtn.addEventListener("click", async () => {
+        await withButtonBusy(retrievalRunLlmBtn, "Running...", runRetrievalLlm);
+      });
+    }
+    if (retrievalRunBothBtn) {
+      retrievalRunBothBtn.addEventListener("click", async () => {
+        await withButtonBusy(retrievalRunBothBtn, "Running...", runRetrievalBoth);
+      });
+    }
+    if (retrievalClearBtn) {
+      retrievalClearBtn.addEventListener("click", () => {
+        clearRetrievalState();
+        log("retrieval results cleared");
+      });
+    }
     dmVisibilityMode.addEventListener("change", updateVisibilityModeUI);
     if (activeSceneSelect) {
       activeSceneSelect.addEventListener("change", async () => {
@@ -2669,6 +3183,7 @@
         await loadParticipants();
         await loadInbox();
         await loadEvents();
+        await loadFacts();
       });
     } else {
       log("activeSceneSelect not found: scene selector disabled");
@@ -2713,6 +3228,7 @@
         await loadParticipants();
         await loadInbox();
         await loadEvents();
+        await loadFacts();
       });
     }
 
@@ -2735,6 +3251,7 @@
     renderMoveCharacterOptions();
     renderSummaryViewerOptions();
     renderFactsViewerOptions();
+    renderRetrievalViewerOptions();
     renderCarryCharacterOptions();
     renderMoveTargetSceneOptions();
     clearSummaryForm();
@@ -2743,6 +3260,7 @@
     setFactsStatus("(idle)");
     clearCarryMemoryDisplay();
     setCarryStatus("(idle)");
+    clearRetrievalState();
     updateVisibilityModeUI();
     void applyViewModeFromHash({ initialLoad: true });
   </script>
