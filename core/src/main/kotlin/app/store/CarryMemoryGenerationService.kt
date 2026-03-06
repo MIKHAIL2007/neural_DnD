@@ -53,18 +53,19 @@ object CarryMemoryGenerationService {
             characterId = viewer.characterId,
             sessionId = sessionId,
         )?.content
+        val carryRelevantEvents = visibleEvents.filterNot { it.type == "DM_FRAME" }
 
         return PreparedCarryMemoryGenerationRequest(
             agentRequest = AgentCarryMemoryRequest(
                 viewer = "character:${viewer.characterId}",
                 sceneBrief = sceneBrief,
-                visibleEventsTail = visibleEvents.map(::renderVisibleEventLine),
+                visibleEventsTail = carryRelevantEvents.map(::renderVisibleEventLine),
                 previousCarryMemory = previousCarry,
                 maxBullets = maxBullets,
             ),
             fromEventId = visibleEvents.firstOrNull()?.eventId,
             toEventId = visibleEvents.lastOrNull()?.eventId,
-            visibleEventCount = visibleEvents.count { renderVisibleEventLine(it).isNotBlank() },
+            visibleEventCount = carryRelevantEvents.count { renderVisibleEventLine(it).isNotBlank() },
             previousCarry = previousCarry,
         )
     }

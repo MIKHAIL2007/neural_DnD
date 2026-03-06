@@ -10,6 +10,49 @@ import kotlin.test.assertNull
 
 class CarryMemoryGenerationServiceTest {
     @Test
+    fun buildRequestKeepsSceneBriefButExcludesDmFrameFromVisibleEventsTail() {
+        Db.init()
+
+        val seeded = SeedService.seedMvp0()
+        val sessionId = seeded.sessionId
+        val sceneId = seeded.sceneId
+        val characterId = seeded.pcIds.first()
+
+        EventStore.appendEvent(
+            ts = "2026-03-04T00:00:10Z",
+            sessionId = sessionId,
+            sceneId = sceneId,
+            type = "DM_FRAME",
+            actorId = null,
+            payloadJson = """{"text":"FRAME_2"}""",
+            visibility = "scene:$sceneId",
+        )
+        EventStore.appendEvent(
+            ts = "2026-03-04T00:00:11Z",
+            sessionId = sessionId,
+            sceneId = sceneId,
+            type = "NPC_SAY",
+            actorId = null,
+            payloadJson = """{"text":"Branna mentions a debt."}""",
+            visibility = "scene:$sceneId",
+        )
+
+        val prepared = CarryMemoryGenerationService.buildRequest(
+            sceneId = sceneId,
+            sessionId = sessionId,
+            viewer = Viewer.Character(characterId),
+            maxEvents = 120,
+            maxBullets = 8,
+        )
+
+        assertEquals("FRAME_2", prepared.agentRequest.sceneBrief)
+        assertEquals(1, prepared.agentRequest.visibleEventsTail.size)
+        assertEquals(1, prepared.visibleEventCount)
+        assertEquals(false, prepared.agentRequest.visibleEventsTail.any { "type=DM_FRAME" in it })
+        assertEquals(true, prepared.agentRequest.visibleEventsTail.first().contains("type=NPC_SAY"))
+    }
+
+    @Test
     fun validateHappyPathCanBeSavedAndThenLoadedIntoContext() {
         Db.init()
 

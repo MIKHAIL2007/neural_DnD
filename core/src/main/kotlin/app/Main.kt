@@ -33,6 +33,7 @@ import app.store.CannotMoveAcrossSessionsException
 import app.store.CarryMemoryStore
 import app.store.CarryMemoryGenerationService
 import app.store.CarryMemoryGenerationValidationError
+import app.store.CarryMemorySnapshotOnMoveService
 import app.store.CarryMemoryValidationService
 import app.store.CharacterNotFoundException
 import app.store.CharacterHasNoSceneException
@@ -138,6 +139,28 @@ fun main() {
                 if (toSceneId.isEmpty()) {
                     return@post call.respondText("toSceneId is required", status = HttpStatusCode.BadRequest)
                 }
+
+                val character = CharacterStore.getCharacter(characterId)
+                    ?: return@post call.respondText("character not found", status = HttpStatusCode.NotFound)
+                val fromSceneId = character.sceneId
+                val sourceSessionId = SceneStore.getSessionId(fromSceneId)
+                    ?: return@post call.respondText("source scene not found", status = HttpStatusCode.Conflict)
+                val targetSessionId = SceneStore.getSessionId(toSceneId)
+                    ?: return@post call.respondText("scene not found", status = HttpStatusCode.NotFound)
+                if (sourceSessionId != targetSessionId) {
+                    return@post call.respondText("cannot move across sessions", status = HttpStatusCode.Conflict)
+                }
+
+                CarryMemorySnapshotOnMoveService.snapshotOnExitIfNeeded(
+                    characterId = characterId,
+                    sessionId = sourceSessionId,
+                    fromSceneId = fromSceneId,
+                    toSceneId = toSceneId,
+                    generate = AgentClient::generateCarryMemory,
+                    onWarn = { message, error ->
+                        call.application.environment.log.warn(message, error)
+                    },
+                )
 
                 val moved = try {
                     CharacterStore.moveCharacter(characterId = characterId, toSceneId = toSceneId)

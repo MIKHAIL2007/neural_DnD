@@ -661,6 +661,10 @@ def _build_carry_memory_messages(payload: dict[str, Any]) -> list[dict[str, Any]
         "- Do NOT invent facts, names, motives, places, quests, or hidden information.\n"
         "- If an NPC said X, phrase it as that NPC saying or mentioning X; do NOT restate it as an objective claim.\n"
         "- Keep content in character-memory form, without meta commentary or tool/process language.\n"
+        "- Do not mention the DM, prompt framing, or scene setup instructions.\n"
+        "- Do not repeat questions such as \"What do you do?\".\n"
+        "- Do not restate DM framing literally; convert it into in-world remembered context or omit it.\n"
+        "- Write what the character remembers, not how the scene was presented.\n"
         f"{length_rule}"
         "- Every line in content must start with \"- \" and lines are separated by newline characters.\n"
         "- Return fromEventId and toEventId as null.\n"
@@ -790,6 +794,11 @@ CARRY_MEMORY_META_PATTERNS = (
     "merge",
     "previous carry",
     "previous_carry_memory",
+    "the dm",
+    "dm asked",
+    "dm framed",
+    "framed the scene",
+    "what do you do",
 )
 CHARACTER_FACT_RETRIEVAL_WHY_META_PATTERNS = (
     "viewer",
@@ -981,6 +990,8 @@ def _validate_carry_memory_payload(
     if not lines:
         raise LlmRequestError("carry memory format invalid")
     if any(not line.startswith("- ") for line in lines):
+        raise LlmRequestError("carry memory format invalid")
+    if any(line[2:].lstrip().lower().startswith("you are ") for line in lines):
         raise LlmRequestError("carry memory format invalid")
 
     raw_max_bullets = request_payload.get("max_bullets")

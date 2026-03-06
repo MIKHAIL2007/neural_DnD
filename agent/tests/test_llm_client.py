@@ -312,6 +312,24 @@ class CarryMemoryValidatorTest(unittest.TestCase):
         with self.assertRaises(LlmRequestError):
             _validate_carry_memory_payload(payload, self._request())
 
+    def test_rejects_dm_framing_language(self) -> None:
+        payload = {
+            "content": "- The DM framed the scene in a tavern.\n- The DM asked, \"What do you do?\"",
+            "fromEventId": None,
+            "toEventId": None,
+        }
+        with self.assertRaises(LlmRequestError):
+            _validate_carry_memory_payload(payload, self._request())
+
+    def test_rejects_literal_you_are_scene_copy(self) -> None:
+        payload = {
+            "content": "- You are in a tavern.\n- I should keep listening.",
+            "fromEventId": None,
+            "toEventId": None,
+        }
+        with self.assertRaises(LlmRequestError):
+            _validate_carry_memory_payload(payload, self._request())
+
     def test_rejects_wrong_bullet_prefix(self) -> None:
         payload = {
             "content": "I remember the tavern.\n- I should keep listening.",

@@ -285,6 +285,10 @@
       display: none;
     }
 
+    #summariesPanel {
+      display: none;
+    }
+
     #scenesOverviewPanel {
       display: none;
     }
@@ -358,6 +362,34 @@
       align-content: start;
       padding-right: 2px;
     }
+
+    body.mode-summaries {
+      overflow-y: hidden;
+    }
+
+    body.mode-summaries .layout {
+      grid-template-rows: auto 1fr;
+    }
+
+    body.mode-summaries #dmInputPanel,
+    body.mode-summaries #splitPartyPanel,
+    body.mode-summaries #scenesOverviewPanel,
+    body.mode-summaries .split,
+    body.mode-summaries #logsPanel {
+      display: none;
+    }
+
+    body.mode-summaries #summariesPanel {
+      display: flex;
+      min-height: 0;
+    }
+
+    body.mode-summaries #summariesPanel .controls {
+      min-height: 70vh;
+      overflow: auto;
+      align-content: start;
+      padding-right: 2px;
+    }
   </style>
 </head>
 <body>
@@ -393,6 +425,7 @@
           <button id="tickBtn">Tick</button>
           <button id="refreshBtn">Refresh</button>
           <button id="overviewModeBtn">Overview</button>
+          <button id="summariesModeBtn">Summaries</button>
           <button id="viewModeBtn">Logs</button>
         </div>
       </div>
@@ -580,6 +613,7 @@
     const tickBtn = document.getElementById("tickBtn");
     const refreshBtn = document.getElementById("refreshBtn");
     const overviewModeBtn = document.getElementById("overviewModeBtn");
+    const summariesModeBtn = document.getElementById("summariesModeBtn");
     const viewModeBtn = document.getElementById("viewModeBtn");
     const dmPostBtn = document.getElementById("dmPostBtn");
     let activeSceneId = "";
@@ -673,6 +707,9 @@
       if (normalized === "#overview") {
         return "overview";
       }
+      if (normalized === "#summaries") {
+        return "summaries";
+      }
       return "console";
     }
 
@@ -687,6 +724,9 @@
       if (overviewModeBtn) {
         overviewModeBtn.textContent = mode === "overview" ? "Console" : "Overview";
       }
+      if (summariesModeBtn) {
+        summariesModeBtn.textContent = mode === "summaries" ? "Console" : "Summaries";
+      }
       if (viewModeBtn) {
         viewModeBtn.textContent = mode === "logs" ? "Console" : "Logs";
       }
@@ -700,6 +740,7 @@
 
       document.body.classList.toggle("mode-logs", nextMode === "logs");
       document.body.classList.toggle("mode-overview", nextMode === "overview");
+      document.body.classList.toggle("mode-summaries", nextMode === "summaries");
       syncViewModeButtons(nextMode);
 
       if (nextMode === "overview") {
@@ -729,6 +770,10 @@
 
     function toggleOverviewMode() {
       window.location.hash = currentViewMode === "overview" ? "#console" : "#overview";
+    }
+
+    function toggleSummariesMode() {
+      window.location.hash = currentViewMode === "summaries" ? "#console" : "#summaries";
     }
 
     function getSceneId() {
@@ -1756,6 +1801,9 @@
     }
     if (overviewModeBtn) {
       overviewModeBtn.addEventListener("click", toggleOverviewMode);
+    }
+    if (summariesModeBtn) {
+      summariesModeBtn.addEventListener("click", toggleSummariesMode);
     }
     if (viewModeBtn) {
       viewModeBtn.addEventListener("click", toggleLogsMode);
