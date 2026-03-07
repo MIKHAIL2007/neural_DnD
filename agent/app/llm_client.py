@@ -232,17 +232,80 @@ def _render_visible_events(payload: dict[str, Any]) -> list[str]:
     return rendered
 
 
+def _render_runtime_facts(payload: dict[str, Any]) -> list[str]:
+    facts = _extract_value(payload, "facts")
+    if not isinstance(facts, list):
+        return []
+
+    rendered: list[str] = []
+    for fact in facts:
+        if not isinstance(fact, dict):
+            compact_fact = _to_compact_text(fact).strip()
+            if compact_fact:
+                rendered.append(_truncate(compact_fact, 320))
+            continue
+
+        fact_text = _to_compact_text(fact.get("factText")).strip()
+
+        if fact_text:
+            rendered.append(_truncate(fact_text, 360))
+            continue
+
+        compact_fact = _to_compact_text(fact).strip()
+        if compact_fact:
+            rendered.append(_truncate(compact_fact, 320))
+
+    return rendered
+
+
+def _normalize_memory_text_block(value: str) -> str:
+    text = value.strip()
+    if not text:
+        return ""
+
+    if text.startswith("```") and text.endswith("```"):
+        lines = text.splitlines()
+        if len(lines) >= 2 and lines[0].lstrip().startswith("```") and lines[-1].strip() == "```":
+            text = "\n".join(lines[1:-1]).strip()
+
+    collapsed_lines: list[str] = []
+    previous_blank = False
+    for line in text.splitlines():
+        normalized_line = line.strip()
+        if not normalized_line:
+            if previous_blank:
+                continue
+            collapsed_lines.append("")
+            previous_blank = True
+            continue
+        collapsed_lines.append(normalized_line)
+        previous_blank = False
+
+    return "\n".join(collapsed_lines).strip()
+
+
 def _build_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
     scene_brief = _to_compact_text(_extract_value(payload, "sceneBrief")) or "No scene brief provided."
     scene_id = _to_compact_text(_extract_value(payload, "sceneId")) or "unknown"
     character_id = _to_compact_text(_extract_value(payload, "characterId")) or "unknown"
     session_id = _to_compact_text(_extract_value(payload, "sessionId")) or "unknown"
+    carry_memory = _normalize_memory_text_block(_to_compact_text(_extract_value(payload, "carryMemory")))
+    mid_summary = _normalize_memory_text_block(_to_compact_text(_extract_value(payload, "midSummary")))
 
     event_lines = _render_visible_events(payload)
     if event_lines:
         events_block = "\n".join(f"- {line}" for line in event_lines)
     else:
         events_block = "- (no visible events provided)"
+
+    fact_lines = _render_runtime_facts(payload)
+    if fact_lines:
+        facts_block = "\n".join(f"- {line}" for line in fact_lines)
+    else:
+        facts_block = "- (none)"
+
+    carry_memory_block = _truncate(carry_memory, 2200) if carry_memory else "(none)"
+    mid_summary_block = _truncate(mid_summary, 2200) if mid_summary else "(none)"
 
     system_prompt = (
         "AgentResponse Contract (MVP1.2) - Field Guide + Validator\n"
@@ -257,6 +320,13 @@ def _build_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
         "- Actions may be motivated by character traits even without an explicit story hook, but you MUST NOT describe interaction with specific objects/targets/locations unless they are present in context. If the scene lacks enough concrete affordances, ask in ooc_to_dm what is available and keep observable_text to generic preparation/telegraph.\n"
         "- For hidden/stealth actions, do not reveal hidden intent in observable_text; keep it neutral/minimal and put the real request in ooc_to_dm.\n"
         "- Runtime note: in current core publish path, canonical output is built from observable_text as PC_SAY; state_observable may remain non-canonical/inbox-only in current runtime.\n"
+        "Runtime truth hierarchy:\n"
+        "- Current visible scene context (sceneBrief + visibleEventsTail) is the source of truth.\n"
+        "- Memory aids (facts, carryMemory, midSummary) are supportive recall layers only.\n"
+        "- Memory aids may be compressed, incomplete, or stale.\n"
+        "- Memory aids must never override current DM-provided scene reality.\n"
+        "- If memory diverges from current visible context, prefer current visible context.\n"
+        "- Do not invent or promote memory hints into new world truth.\n"
         "Output format (hard):\n"
         "- Return ONLY one strict JSON object matching AgentResponse schema.\n"
         "- No markdown, no code fences, no extra text.\n"
@@ -304,8 +374,13 @@ def _build_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
         f"sessionId: {session_id}\n"
         f"sceneId: {scene_id}\n"
         f"characterId: {character_id}\n\n"
-        f"sceneBrief:\n{_truncate(scene_brief, 1200)}\n\n"
+        "Current scene truth (source of truth):\n"
+        f"sceneBrief:\n{_truncate(scene_brief, 1200)}\n"
         f"visibleEventsTail (last {MAX_VISIBLE_EVENTS}):\n{events_block}\n\n"
+        "Memory aids (secondary; supportive only):\n"
+        f"facts:\n{facts_block}\n"
+        f"carryMemory:\n{carry_memory_block}\n"
+        f"midSummary:\n{mid_summary_block}\n\n"
         "Produce next response for this character.\n"
         "If context is sparse/underspecified (e.g., only a generic frame like 'You are in a tavern' and no concrete details), "
         "you MUST put 1-2 clarifying questions to DM into ooc_to_dm. Do not invent details."

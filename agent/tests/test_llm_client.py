@@ -27,6 +27,7 @@ sys.modules.setdefault("pydantic", pydantic_stub)
 
 from agent.app.llm_client import (
     LlmRequestError,
+    _build_messages,
     _summary_line_bounds,
     _validate_carry_memory_payload,
     _validate_fact_generation_payload,
@@ -101,6 +102,97 @@ class SummaryFormatValidatorTest(unittest.TestCase):
             min_lines=8,
             max_lines=12,
         )
+
+
+class AgentRespondPromptMemoryIntegrationTest(unittest.TestCase):
+    def _message_text(self, message: dict) -> str:
+        content = message.get("content")
+        if not isinstance(content, list) or not content:
+            return ""
+        chunk = content[0]
+        if not isinstance(chunk, dict):
+            return ""
+        text = chunk.get("text")
+        return text if isinstance(text, str) else ""
+
+    def test_prompt_includes_memory_blocks_and_truth_hierarchy(self) -> None:
+        payload = {
+            "sessionId": "s1",
+            "sceneId": "scene-a",
+            "characterId": "pc-1",
+            "sceneBrief": "A tense negotiation in the tavern.",
+            "visibleEventsTail": [
+                {"eventId": 101, "type": "DM_FRAME", "visibility": "scene:scene-a", "payloadJson": "{\"text\":\"Frame\"}"},
+                {"eventId": 102, "type": "NPC_SAY", "visibility": "scene:scene-a", "payloadJson": "{\"text\":\"Branna speaks\"}"},
+            ],
+            "facts": [
+                {
+                    "factKey": "npc:innkeeper",
+                    "factText": "Branna is the innkeeper.",
+                    "sourceEventId": 102,
+                }
+            ],
+            "carryMemory": "- I remember Branna mentioned a debt.",
+            "midSummary": "- Branna raised concerns about a captain's debt.",
+        }
+
+        messages = _build_messages(payload)
+        self.assertEqual(2, len(messages))
+
+        system_text = self._message_text(messages[0])
+        user_text = self._message_text(messages[1])
+
+        self.assertIn("Runtime truth hierarchy:", system_text)
+        self.assertIn("source of truth", system_text)
+        self.assertIn("supportive recall layers only", system_text)
+        self.assertIn("must never override current DM-provided scene reality", system_text)
+        self.assertIn("prefer current visible context", system_text)
+
+        self.assertIn("Current scene truth (source of truth):", user_text)
+        self.assertIn("Memory aids (secondary; supportive only):", user_text)
+        self.assertIn("facts:\n- Branna is the innkeeper.", user_text)
+        self.assertNotIn("factKey=", user_text)
+        self.assertNotIn("sourceEventId=", user_text)
+        self.assertIn("carryMemory:\n- I remember Branna mentioned a debt.", user_text)
+        self.assertIn("midSummary:\n- Branna raised concerns about a captain's debt.", user_text)
+
+        scene_idx = user_text.index("Current scene truth (source of truth):")
+        memory_idx = user_text.index("Memory aids (secondary; supportive only):")
+        self.assertLess(scene_idx, memory_idx)
+
+    def test_prompt_is_empty_safe_when_memory_layers_are_missing(self) -> None:
+        payload = {
+            "sessionId": "s1",
+            "sceneId": "scene-a",
+            "characterId": "pc-1",
+            "sceneBrief": "Only a generic frame.",
+            "visibleEventsTail": [],
+        }
+
+        messages = _build_messages(payload)
+        user_text = self._message_text(messages[1])
+
+        self.assertIn("facts:\n- (none)", user_text)
+        self.assertIn("carryMemory:\n(none)", user_text)
+        self.assertIn("midSummary:\n(none)", user_text)
+
+    def test_prompt_normalizes_carry_and_mid_summary_blocks(self) -> None:
+        payload = {
+            "sessionId": "s1",
+            "sceneId": "scene-a",
+            "characterId": "pc-1",
+            "sceneBrief": "Only a generic frame.",
+            "visibleEventsTail": [],
+            "carryMemory": "```text\n- first line\n\n\n- second line\n```",
+            "midSummary": "\n\n- summary one\n\n\n- summary two\n\n",
+        }
+
+        messages = _build_messages(payload)
+        user_text = self._message_text(messages[1])
+
+        self.assertIn("carryMemory:\n- first line\n\n- second line", user_text)
+        self.assertIn("midSummary:\n- summary one\n\n- summary two", user_text)
+        self.assertNotIn("```", user_text)
 
 
 class FactsRetrievalValidatorTest(unittest.TestCase):
