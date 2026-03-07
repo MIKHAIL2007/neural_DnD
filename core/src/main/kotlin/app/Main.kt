@@ -52,6 +52,7 @@ import app.store.OriginSceneSessionMismatchException
 import app.store.SceneStore
 import app.store.SceneNotFoundException
 import app.store.SeedService
+import app.store.RuntimeFactsForRespondService
 import app.store.SummaryGenerationService
 import app.store.SummariesStore
 import app.store.VisibilityRouter
@@ -1013,7 +1014,20 @@ fun main() {
                     return@post call.respondText(e.message ?: "invalid request", status = HttpStatusCode.BadRequest)
                 }
 
-                val response = AgentClient.respond(context)
+                val runtimeContext = RuntimeFactsForRespondService.withRetrievedFacts(
+                    baseContext = context,
+                    viewer = Viewer.Character(characterId),
+                    retrieveFacts = AgentClient::retrieveFacts,
+                    onWarn = { message, error ->
+                        if (error != null) {
+                            call.application.environment.log.warn(message, error)
+                        } else {
+                            call.application.environment.log.warn(message)
+                        }
+                    },
+                )
+
+                val response = AgentClient.respond(runtimeContext)
                 call.respond(response)
             }
             post("/scenes/{sceneId}/characters/{characterId}/context/build") {
