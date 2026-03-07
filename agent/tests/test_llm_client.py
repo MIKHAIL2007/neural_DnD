@@ -395,7 +395,17 @@ class CarryMemoryValidatorTest(unittest.TestCase):
         }
         self.assertEqual(payload, _validate_carry_memory_payload(payload, self._request()))
 
-    def test_filters_ambient_factual_line_but_keeps_other_lines(self) -> None:
+    def test_keeps_grounded_ambient_line_when_present_in_current_truth(self) -> None:
+        request = self._request()
+        request["scene_brief"] = "The tavern is quiet tonight."
+        payload = {
+            "content": "- The tavern is quiet right now.\n- I should keep listening.",
+            "fromEventId": None,
+            "toEventId": None,
+        }
+        self.assertEqual(payload, _validate_carry_memory_payload(payload, request))
+
+    def test_filters_ungrounded_ambient_line_but_keeps_other_lines(self) -> None:
         payload = {
             "content": (
                 "- The tavern is quiet right now.\n"

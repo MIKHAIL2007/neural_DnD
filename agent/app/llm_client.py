@@ -897,6 +897,20 @@ CARRY_MEMORY_UNCERTAINTY_MARKERS = (
     "i think",
     "might",
 )
+
+
+def _normalized_truth_text_for_carry_memory(request_payload: dict[str, Any]) -> str:
+    scene_brief = _to_compact_text(request_payload.get("scene_brief"))
+    raw_events = request_payload.get("visible_events_tail")
+    event_texts = []
+    if isinstance(raw_events, list):
+        event_texts = [_to_compact_text(event) for event in raw_events]
+
+    truth_parts = [scene_brief, *event_texts]
+    truth_text = " ".join(part for part in truth_parts if isinstance(part, str) and part.strip())
+    return " ".join(truth_text.lower().split())
+
+
 CHARACTER_FACT_RETRIEVAL_WHY_META_PATTERNS = (
     "viewer",
     "candidate",
@@ -1101,13 +1115,18 @@ def _validate_carry_memory_payload(
     if any(pattern in lowered for pattern in CARRY_MEMORY_META_PATTERNS):
         raise LlmRequestError("carry memory format invalid")
 
+    truth_text = _normalized_truth_text_for_carry_memory(request_payload)
     filtered_lines: list[str] = []
     for line in lines:
         line_body = line[2:].strip()
         lowered_line = line_body.lower()
-        looks_ambient = any(pattern in lowered_line for pattern in CARRY_MEMORY_AMBIENT_PATTERNS)
+        matched_ambient_patterns = [
+            pattern for pattern in CARRY_MEMORY_AMBIENT_PATTERNS if pattern in lowered_line
+        ]
+        looks_ambient = bool(matched_ambient_patterns)
+        ambient_grounded = any(pattern in truth_text for pattern in matched_ambient_patterns)
         is_uncertain = any(marker in lowered_line for marker in CARRY_MEMORY_UNCERTAINTY_MARKERS)
-        if looks_ambient and not is_uncertain:
+        if looks_ambient and not ambient_grounded and not is_uncertain:
             continue
         filtered_lines.append(line)
 
