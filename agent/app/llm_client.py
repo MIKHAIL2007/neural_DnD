@@ -1452,6 +1452,7 @@ def generate_carry_memory_response(payload: dict[str, Any]) -> dict[str, Any]:
     if parsed_object is not None:
         if not isinstance(parsed_object, dict):
             raise LlmRequestError("llm carry memory parsed output must be a JSON object")
+        logger.info("carry raw content before validation: %s", parsed_object.get("content"))
         return _validate_carry_memory_payload(parsed_object, payload)
 
     output_text = _extract_output_text(response_json)

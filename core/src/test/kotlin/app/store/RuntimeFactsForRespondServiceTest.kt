@@ -63,6 +63,15 @@ class RuntimeFactsForRespondServiceTest {
             sourceEventId = citedEventId,
             confidence = 0.4,
         )
+        EventStore.appendEvent(
+            ts = "2026-03-07T00:00:10Z",
+            sessionId = sessionId,
+            sceneId = sceneId,
+            type = "DM_NARRATION",
+            actorId = null,
+            payloadJson = """{"text":"TRUTH_EVENT_ONLY_MARKER"}""",
+            visibility = "scene:$sceneId",
+        )
 
         val baseContext = ContextBuilder.build(
             sessionId = sessionId,
@@ -98,6 +107,7 @@ class RuntimeFactsForRespondServiceTest {
         assertEquals(listOf("npc:innkeeper"), runtimeContext.facts.map { it.factKey })
         val query = capturedRequest?.query ?: fail("retrieve request should be captured")
         assertTrue(query.contains(baseContext.sceneBrief))
+        assertTrue(query.contains("TRUTH_EVENT_ONLY_MARKER"))
         assertFalse(query.contains("FACT_MEMORY_ONLY_MARKER"))
         assertFalse(query.contains("MID_SUMMARY_ONLY_MARKER"))
         assertFalse(query.contains("CARRY_MEMORY_ONLY_MARKER"))
