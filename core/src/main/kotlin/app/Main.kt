@@ -35,6 +35,7 @@ import app.store.CarryMemoryGenerationService
 import app.store.CarryMemoryGenerationValidationError
 import app.store.CarryMemorySnapshotOnMoveService
 import app.store.CarryMemoryValidationService
+import app.store.AutoFactsRefreshService
 import app.store.CharacterNotFoundException
 import app.store.CharacterHasNoSceneException
 import app.store.CharacterSceneMismatchException
@@ -994,6 +995,25 @@ fun main() {
                     },
                 )
 
+                val autoFactsSessionId = SceneStore.getSessionId(sceneId)
+                if (autoFactsSessionId == null) {
+                    call.application.environment.log.warn(
+                        "auto facts refresh skipped: scene not found for sceneId=$sceneId",
+                    )
+                } else {
+                    AutoFactsRefreshService.refreshSceneViewersBestEffort(
+                        sceneId = sceneId,
+                        sessionId = autoFactsSessionId,
+                        onWarn = { message, error ->
+                            if (error != null) {
+                                call.application.environment.log.warn(message, error)
+                            } else {
+                                call.application.environment.log.warn(message)
+                            }
+                        },
+                    )
+                }
+
                 call.respond(mapOf("eventId" to eventId))
             }
             post("/scenes/{sceneId}/characters/{characterId}/agent/respond") {
@@ -1206,6 +1226,18 @@ fun main() {
                 InboxStore.setStatus(inboxId = inboxId, status = "published")
 
                 MidSummaryAutoRefreshService.refreshSceneViewersBestEffort(
+                    sceneId = item.sceneId,
+                    sessionId = sessionId,
+                    onWarn = { message, error ->
+                        if (error != null) {
+                            call.application.environment.log.warn(message, error)
+                        } else {
+                            call.application.environment.log.warn(message)
+                        }
+                    },
+                )
+
+                AutoFactsRefreshService.refreshSceneViewersBestEffort(
                     sceneId = item.sceneId,
                     sessionId = sessionId,
                     onWarn = { message, error ->

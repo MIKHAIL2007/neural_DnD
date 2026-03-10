@@ -108,6 +108,22 @@ object FactsStore {
             .map(::toFactRecord)
     }
 
+    fun maxSourceEventIdForScene(
+        sessionId: String,
+        sceneId: String,
+        viewerKey: String,
+        kind: String = DEFAULT_KIND,
+    ): Long? = transaction {
+        FactsTable
+            .selectAll()
+            .andWhere { FactsTable.sessionId eq sessionId }
+            .andWhere { FactsTable.sceneId eq sceneId }
+            .andWhere { FactsTable.viewerKey eq viewerKey }
+            .andWhere { FactsTable.kind eq kind }
+            .mapNotNull { row -> row[FactsTable.sourceEventId] }
+            .maxOrNull()
+    }
+
     private fun toFactRecord(row: ResultRow): FactRecord {
         return FactRecord(
             sessionId = row[FactsTable.sessionId],
