@@ -394,7 +394,7 @@ We created `docs/mvp1_scope_and_acceptance_v0_1.md` and locked the following MVP
 
 - Although retrieval services exist, current `ContextBuilder` still injects raw viewer-scoped facts list (bounded) rather than retrieval top-N policy output.
 - Retrieval remains a separate dev/runtime tool until context policy is upgraded to retrieval-driven selection.
-
+  Auto midSummary refresh is checked after each canonical scene progression step (for example: event append, inbox publish, and tick-related flow). This is only a refresh check, not unconditional LLM generation. Actual generation runs only when a viewer in a scene has accumulated at least 8 new visible events since the latest saved `midSummary`. The mechanism is best-effort/fail-open: if generation fails, runtime continues and the summary remains unchanged.
 
 ### To revisit later (MVP1.4+ / MVP2)
 - Replace overview fan-out requests with a single aggregated endpoint (server-side), or add caching/throttling to avoid excessive polling.

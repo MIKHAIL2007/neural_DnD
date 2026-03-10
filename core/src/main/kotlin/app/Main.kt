@@ -48,6 +48,7 @@ import app.store.FactsLlmRetrievalValidationError
 import app.store.FactsGenerationService
 import app.store.FactsGenerationValidationError
 import app.store.InboxStore
+import app.store.MidSummaryAutoRefreshService
 import app.store.OriginSceneSessionMismatchException
 import app.store.SceneStore
 import app.store.SceneNotFoundException
@@ -981,6 +982,18 @@ fun main() {
                     visibility = visibility
                 )
 
+                MidSummaryAutoRefreshService.refreshSceneViewersBestEffort(
+                    sceneId = sceneId,
+                    sessionId = req.sessionId,
+                    onWarn = { message, error ->
+                        if (error != null) {
+                            call.application.environment.log.warn(message, error)
+                        } else {
+                            call.application.environment.log.warn(message)
+                        }
+                    },
+                )
+
                 call.respond(mapOf("eventId" to eventId))
             }
             post("/scenes/{sceneId}/characters/{characterId}/agent/respond") {
@@ -1094,6 +1107,18 @@ fun main() {
                     createdInboxIds = result.createdInboxIds,
                 )
 
+                MidSummaryAutoRefreshService.refreshSceneViewersBestEffort(
+                    sceneId = sceneId,
+                    sessionId = req.sessionId,
+                    onWarn = { message, error ->
+                        if (error != null) {
+                            call.application.environment.log.warn(message, error)
+                        } else {
+                            call.application.environment.log.warn(message)
+                        }
+                    },
+                )
+
                 call.respond(response)
             }
             get("/scenes/{sceneId}/inbox") {
@@ -1179,6 +1204,18 @@ fun main() {
                 )
 
                 InboxStore.setStatus(inboxId = inboxId, status = "published")
+
+                MidSummaryAutoRefreshService.refreshSceneViewersBestEffort(
+                    sceneId = item.sceneId,
+                    sessionId = sessionId,
+                    onWarn = { message, error ->
+                        if (error != null) {
+                            call.application.environment.log.warn(message, error)
+                        } else {
+                            call.application.environment.log.warn(message)
+                        }
+                    },
+                )
 
                 call.respond(
                     PublishInboxResponse(
