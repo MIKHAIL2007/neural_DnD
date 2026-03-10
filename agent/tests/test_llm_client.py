@@ -194,6 +194,21 @@ class AgentRespondPromptMemoryIntegrationTest(unittest.TestCase):
         self.assertIn("midSummary:\n- summary one\n\n- summary two", user_text)
         self.assertNotIn("```", user_text)
 
+    def test_prompt_requires_russian_observable_text_for_russian_context(self) -> None:
+        payload = {
+            "sessionId": "s1",
+            "sceneId": "scene-a",
+            "characterId": "pc-1",
+            "sceneBrief": "Вы находитесь в таверне, за окном начинается дождь.",
+            "visibleEventsTail": [
+                {"eventId": 201, "type": "DM_FRAME", "visibility": "scene:scene-a", "payloadJson": "{\"text\":\"В таверне стало тихо.\"}"},
+            ],
+        }
+
+        messages = _build_messages(payload)
+        system_text = self._message_text(messages[0])
+        self.assertIn("observable_text MUST be in Russian", system_text)
+
 
 class FactsRetrievalValidatorTest(unittest.TestCase):
     def _request(self) -> dict:

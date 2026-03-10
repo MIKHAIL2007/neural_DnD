@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import time
 from typing import Any
 
@@ -14,6 +15,8 @@ RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 RETRY_DELAY_S = 0.75
 MAX_VISIBLE_EVENTS = 10
 MAX_SUMMARY_VISIBLE_EVENTS = 120
+CYRILLIC_RE = re.compile(r"[А-Яа-яЁё]")
+LATIN_RE = re.compile(r"[A-Za-z]")
 
 AGENT_RESPONSE_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -284,6 +287,67 @@ def _normalize_memory_text_block(value: str) -> str:
     return "\n".join(collapsed_lines).strip()
 
 
+def _extract_json_text_field(raw_payload: str) -> str | None:
+    compact = _to_compact_text(raw_payload).strip()
+    if not compact:
+        return None
+    try:
+        parsed = json.loads(compact)
+    except Exception:
+        return None
+    if isinstance(parsed, dict):
+        text_value = parsed.get("text")
+        if isinstance(text_value, str):
+            normalized = " ".join(text_value.split())
+            return normalized if normalized else None
+    return None
+
+
+def _collect_truth_text_for_language_detection(payload: dict[str, Any]) -> tuple[str, str]:
+    scene_brief = _to_compact_text(_extract_value(payload, "sceneBrief"))
+    truth_parts: list[str] = []
+    if scene_brief.strip():
+        truth_parts.append(scene_brief)
+
+    last_dm_truth = ""
+    events = _extract_value(payload, "visibleEventsTail")
+    if isinstance(events, list):
+        for event in events[-MAX_VISIBLE_EVENTS:]:
+            event_text = ""
+            if isinstance(event, dict):
+                event_type = _to_compact_text(event.get("type")).strip().upper()
+                payload_json = _to_compact_text(event.get("payloadJson"))
+                event_text = _extract_json_text_field(payload_json) or payload_json
+                if event_type in {"DM_FRAME", "DM_NARRATION"} and event_text.strip():
+                    last_dm_truth = event_text
+            else:
+                event_text = _to_compact_text(event)
+
+            if event_text.strip():
+                truth_parts.append(event_text)
+
+    normalized_truth = " ".join(" ".join(truth_parts).split())
+    normalized_last_dm = " ".join(last_dm_truth.split())
+    return normalized_truth, normalized_last_dm
+
+
+def _has_confident_cyrillic(text: str) -> bool:
+    cyrillic_count = len(CYRILLIC_RE.findall(text))
+    latin_count = len(LATIN_RE.findall(text))
+    if cyrillic_count < 6:
+        return False
+    if latin_count == 0:
+        return True
+    return cyrillic_count >= latin_count
+
+
+def _is_russian_dm_context(payload: dict[str, Any]) -> bool:
+    truth_text, last_dm_truth = _collect_truth_text_for_language_detection(payload)
+    if _has_confident_cyrillic(last_dm_truth):
+        return True
+    return _has_confident_cyrillic(truth_text)
+
+
 def _build_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
     scene_brief = _to_compact_text(_extract_value(payload, "sceneBrief")) or "No scene brief provided."
     scene_id = _to_compact_text(_extract_value(payload, "sceneId")) or "unknown"
@@ -306,6 +370,13 @@ def _build_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
 
     carry_memory_block = _truncate(carry_memory, 2200) if carry_memory else "(none)"
     mid_summary_block = _truncate(mid_summary, 2200) if mid_summary else "(none)"
+    russian_context = _is_russian_dm_context(payload)
+    observable_language_rule = (
+        "- Language rule: current DM-facing context is Russian, so observable_text MUST be in Russian. "
+        "Keep all JSON keys, mode logic, and other fields unchanged.\n"
+        if russian_context
+        else ""
+    )
 
     system_prompt = (
         "AgentResponse Contract (MVP1.2) - Field Guide + Validator\n"
@@ -334,6 +405,7 @@ def _build_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
         "- Use valid JSON strings and escape inner quotes where needed.\n"
         "- observable_text empty string is allowed only when mode=stay_silent.\n"
         "- private_thoughts/ooc_to_dm/plan_intent/state_observable may be empty when unused.\n"
+        f"{observable_language_rule}"
         "Field semantics:\n"
         "- observable_text: what others can hear/see; speech and/or external action.\n"
         "- state_observable: short visible nonverbal body tell (NOT an action attempt and NOT information-gathering), formatted as *...*; directional gaze is allowed only as a social signal toward a specific target (e.g., *glares at the guard*), not as searching (no scan/look around/look for/listen/search/survey). state_observable must be a body tell only (posture/micro-expression/physiology); do NOT describe deliberate behaviors, cover actions, or information-gathering (e.g., \"pretending to tidy\", \"casually searching\", \"looking around\").\n"
